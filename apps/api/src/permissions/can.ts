@@ -38,6 +38,11 @@ function decideGroup(actor: GroupActor, audience: Audience, groupStatus: GroupSt
   const m = actor.membership;
   if (!m) return deny('NOT_A_MEMBER');
   if (audience === 'anyMember') return ALLOW;
+  if (audience === 'owedPayer') {
+    if (groupStatus === 'CLOSED') return deny('GROUP_CLOSED');
+    if (ENDED_STATUSES.has(m.status) || ACT_STATUSES.has(m.status)) return ALLOW;
+    return deny('NOT_ACTIVE_MEMBER');
+  }
   if (ENDED_STATUSES.has(m.status)) return deny('MEMBERSHIP_ENDED');
   if (audience === 'reader') return READ_STATUSES.has(m.status) ? ALLOW : deny('NOT_ACTIVE_MEMBER');
   if (groupStatus === 'CLOSED') return deny('GROUP_CLOSED');

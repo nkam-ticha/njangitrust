@@ -89,4 +89,63 @@ describe('can(actor, action, resource) (spec 2.11)', () => {
       reason: 'WRONG_RESOURCE',
     });
   });
+
+  describe('paying what is owed (R12.3, R12.4): group.payments.owed', () => {
+    const closed = { ...group, status: 'CLOSED' } as const;
+    const allowed = { allowed: true };
+
+    it('is allowed to active and leaving members, as paying is today', () => {
+      expect(can(as({}), 'group.payments.owed', group)).toEqual(allowed);
+      expect(can(as({ role: 'ADMIN' }), 'group.payments.owed', group)).toEqual(allowed);
+      expect(can(as({ status: 'LEAVING' }), 'group.payments.owed', group)).toEqual(allowed);
+    });
+
+    it('is also allowed to a member who left or was removed, and to nobody else', () => {
+      for (const status of ['LEFT', 'REMOVED'] as const) {
+        expect(can(as({ status }), 'group.payments.owed', group)).toEqual(allowed);
+        expect(can(as({ status, role: 'ADMIN' }), 'group.payments.owed', group)).toEqual(allowed);
+      }
+      expect(can(as({ status: 'INVITED' }), 'group.payments.owed', group)).toEqual({
+        allowed: false,
+        reason: 'NOT_ACTIVE_MEMBER',
+      });
+      expect(can(as(null), 'group.payments.owed', group)).toEqual({
+        allowed: false,
+        reason: 'NOT_A_MEMBER',
+      });
+    });
+
+    it('is refused in a closed group, to every status', () => {
+      for (const status of ['ACTIVE', 'LEAVING', 'LEFT', 'REMOVED'] as const) {
+        expect(can(as({ status }), 'group.payments.owed', closed)).toEqual({
+          allowed: false,
+          reason: 'GROUP_CLOSED',
+        });
+      }
+    });
+
+    it('gives a former member nothing else: every other action stays refused', () => {
+      for (const status of ['LEFT', 'REMOVED'] as const) {
+        for (const action of [
+          'group.payments.create',
+          'group.loans.request',
+          'group.bids.place',
+          'group.solidarity.request',
+          'group.votes.cast',
+          'group.proposals.create',
+          'group.chat.post',
+          'group.chat.read',
+          'group.ledger.read',
+        ] as const) {
+          expect(can(as({ status }), action, group), `${status} ${action}`).toEqual({
+            allowed: false,
+            reason: 'MEMBERSHIP_ENDED',
+          });
+        }
+        // Withdrawing what is owed to them and their statements stay as they were (R12.3, R12.4).
+        expect(can(as({ status }), 'group.withdrawals.create', group)).toEqual(allowed);
+        expect(can(as({ status }), 'group.statements.own', group)).toEqual(allowed);
+      }
+    });
+  });
 });

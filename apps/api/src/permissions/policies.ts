@@ -8,10 +8,14 @@
  *   first cycle reads the chat and the ledger at once.
  * - `participant`: can act in the group (ACTIVE or LEAVING; R12.2 keeps a leaver's rights).
  * - `admin`: the group's admin, while ACTIVE or LEAVING (R1.2).
+ * - `owedPayer`: a participant, and also a member who LEFT or was REMOVED, but never in a closed
+ *   group. Only for paying what the member still owes (R12.3: "any payment goes to those
+ *   beneficiaries"); it gives a former member nothing else (R12.4). The service allows a former member
+ *   to pay only their own obligations that are still due.
  * - `anyMember`: anyone who ever was a member, including LEFT and REMOVED, for what R12.4 keeps
  *   (own statements, own data export) and for withdrawing money still owed to them (R12.3).
  */
-export type Audience = 'reader' | 'participant' | 'admin' | 'anyMember';
+export type Audience = 'reader' | 'participant' | 'admin' | 'anyMember' | 'owedPayer';
 
 export const GROUP_POLICIES = {
   'group.read': 'reader',
@@ -34,6 +38,8 @@ export const GROUP_POLICIES = {
   'group.proposals.create': 'participant',
   'group.votes.cast': 'participant',
   'group.payments.create': 'participant',
+  /** Starting a payment of what the member owes; the one payment a former member can make (R12.3). */
+  'group.payments.owed': 'owedPayer',
   'group.loans.request': 'participant',
   'group.bids.place': 'participant',
   'group.solidarity.request': 'participant',
