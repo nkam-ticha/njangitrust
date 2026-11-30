@@ -1,6 +1,7 @@
 // The verb carries through the card (spec 1.5): Payer → Payé, Retirer → Retiré, Voter → Voté.
 // Maps a PendingAction `type` (the agent tool name) to its copy key in confirmation.actions.
 import type { TFunction } from 'i18next';
+import { walletCardKind } from './walletCardKind';
 
 const BY_TYPE = {
   pay: 'pay',
@@ -36,6 +37,8 @@ const BY_TYPE = {
 } as const;
 
 export function doneVerb(type: string, t: TFunction): string | null {
+  const wallet = walletCardKind(type);
+  if (wallet) return t(wallet === 'topUp' ? 'wallet.card.topUpDone' : 'wallet.card.cashOutDone');
   const key = (BY_TYPE as Record<string, (typeof BY_TYPE)[keyof typeof BY_TYPE]>)[type];
   return key ? t(`confirmation.actions.${key}.done`) : null;
 }

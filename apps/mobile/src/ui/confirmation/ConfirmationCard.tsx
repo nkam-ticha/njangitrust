@@ -23,6 +23,7 @@ import { Txt } from '../primitives/Txt';
 import { useLang } from '../primitives/useLang';
 import { failureCopy } from './failureCopy';
 import { doneVerb } from './doneVerb';
+import { walletCardKind } from './walletCardKind';
 
 export interface ConfirmationCardProps {
   action: PendingActionDto;
@@ -151,11 +152,16 @@ export function ConfirmationCard(props: ConfirmationCardProps) {
                 }
               : { icon: null, text: title };
 
+  const walletKind = walletCardKind(action.type);
   const processingText = PAYMENT_TYPES.includes(action.type)
     ? t('confirmation.processing.payment', { operator })
     : DISBURSE_TYPES.includes(action.type)
       ? t('confirmation.processing.withdrawal', { number: maskedNumber })
-      : t('confirmation.processing.generic');
+      : walletKind === 'topUp'
+        ? t('wallet.card.topUpProcessing')
+        : walletKind === 'cashOut'
+          ? t('wallet.card.cashOutProcessing', { number: maskedNumber })
+          : t('confirmation.processing.generic');
 
   return (
     <View

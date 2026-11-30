@@ -6,13 +6,14 @@
 import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { maskNumber, formatXAF } from '@njangi/shared';
+import { formatXAF } from '@njangi/shared';
 import type { PendingActionDto } from '@njangi/shared/contracts/pending-actions';
 import { space } from '@/theme';
 import { AmountInput, AmountText, BottomSheet, Button, Txt, useLang } from '@/ui';
 import { useConnectivity } from '@/state/connectivity';
 import { useWithdrawRequest } from '@/features/money/mutations';
 import { errorMessage } from '@/features/errors/errorMessage';
+import { useCardDone } from '@/features/wallet/useCardDone';
 import { ActionCard } from '../shared/ActionCard';
 import { MoneyFollowUp } from './MoneyFollowUp';
 
@@ -55,10 +56,11 @@ function useWithdrawFlow({
   const [all, setAll] = useState(false);
   const [action, setAction] = useState<PendingActionDto | null>(null);
   const [withdrawalRef, setWithdrawalRef] = useState<string | null>(null);
+  // The payout lands in the wallet: it refreshes when the card is done.
+  useCardDone(action?.id ?? null);
 
   const submitted = all ? 'ALL' : amount;
   const canSubmit = submitted !== null && available > 0;
-  const operatorName = t(`common.operators.${operator}` as 'common.operators.UNKNOWN');
 
   const reset = () => {
     setAmount(null);
@@ -125,11 +127,9 @@ function useWithdrawFlow({
           disabled={available <= 0}
           onPress={() => setAll(true)}
         />
-        {ownNumber ? (
-          <Txt variant="secondary" color="textSecondary">
-            {t('withdraw.to', { operator: operatorName, number: maskNumber(ownNumber) })}
-          </Txt>
-        ) : null}
+        <Txt variant="secondary" color="textSecondary">
+          {t('wallet.withdrawNote')}
+        </Txt>
         {request.error ? (
           <Txt variant="secondary" color="textDanger" accessibilityLiveRegion="polite">
             {errorMessage(request.error, t, lang)}

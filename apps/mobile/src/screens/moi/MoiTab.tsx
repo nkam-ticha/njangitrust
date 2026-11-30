@@ -29,6 +29,7 @@ import { MyGroups } from './MyGroups';
 import { PrivacySection } from './PrivacySection';
 import { ReliabilityCard } from './ReliabilityCard';
 import { SecuritySection } from './SecuritySection';
+import { WalletRow } from './WalletRow';
 
 type Sheet = 'language' | 'logout' | 'logoutAll' | 'number' | 'delete' | null;
 
@@ -59,6 +60,7 @@ export function MoiTab() {
 
       <View style={styles.flush}>
         <GroupedList>
+          <WalletRow />
           <ListRow
             title={t('moi.paymentNumber')}
             titleWeight="regular"
