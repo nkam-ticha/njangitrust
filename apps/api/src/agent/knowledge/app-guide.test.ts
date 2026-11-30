@@ -241,7 +241,8 @@ describe('the guide cannot drift from the app: every label is a real one', () =>
         'chat.pinned.label',
       ],
     ],
-    ['njangi/NjangiTab.tsx', ['agentHistory.title', 'welcome.create']],
+    ['njangi/NjangiTab.tsx', ['agent.threads.history', 'agent.threads.new', 'welcome.create']],
+    ['njangi/AgentHistoryScreen.tsx', ['agentHistory.title', 'agent.threads.new']],
     ['pinResets/PinResetReviewScreen.tsx', ['pinReset.admin.confirm', 'pinReset.admin.decline']],
   ];
   it.each(ANCHORS)('%s really uses the labels the guide names', (file, keys) => {

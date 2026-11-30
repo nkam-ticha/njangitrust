@@ -7,9 +7,9 @@ import type { PendingActionDto } from '@njangi/shared/contracts/pending-actions'
 import { iso, toPendingAction } from '../dto';
 import { getPrisma } from '../lib/prisma';
 import { listOwnOpenAgentActions, listOwnPendingActions } from '../modules/pending-actions';
-import { authorizeOwner } from '../permissions';
+import { authorizeGroup, authorizeOwner } from '../permissions';
 import { readEvent } from './runtime/messages';
-import { dbConversationStore } from './store/db-store';
+import { currentConversationRow, dbConversationStore } from './store/db-store';
 import { EVENT_TOOL, FROM_GROUP, type StoredMessage } from './store/types';
 import { SPECS } from './tools/specs';
 
@@ -124,17 +124,27 @@ export async function getOwnConversation(
   only?: { conversationId: string },
 ) {
   const db = getPrisma();
-  // One conversation per group: the one asked for (by id, or by group), else the one used last.
+  // The one asked for by id, else the group's current one (D46: the one used last), else the
+  // thread used last of all.
   const conversation = only
-    ? await db.agentConversation.findFirst({ where: { id: only.conversationId, userId } })
+    ? await db.agentConversation.findFirst({
+        where: { id: only.conversationId, userId, channel: 'PRIVATE' },
+      })
     : query.groupId
-      ? await db.agentConversation.findFirst({
-          where: { userId, channel: 'PRIVATE', groupId: query.groupId },
-          orderBy: { createdAt: 'asc' },
-        })
+      ? await currentConversationRow({ userId, channel: 'PRIVATE', groupId: query.groupId }, db)
       : await dbConversationStore.latestPrivate(userId);
   if (!conversation) return { conversation: null, messages: [], nextBefore: null };
   authorizeOwner(userId, 'agent.history.read', conversation.userId);
+  // D46: a conversation of a group the member may no longer read (left, removed) stays closed to
+  // them, as for writing (buildCtx). Without an explicit choice it is simply not shown.
+  if (conversation.groupId) {
+    try {
+      await authorizeGroup(userId, conversation.groupId, 'group.read');
+    } catch (error) {
+      if (only || query.groupId) throw error;
+      return { conversation: null, messages: [], nextBefore: null };
+    }
+  }
   const limit = query.limit ?? PAGE;
   const rows = await db.agentMessage.findMany({
     where: {

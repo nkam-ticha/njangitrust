@@ -7,7 +7,7 @@ import { ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-nat
 import { useRouter } from 'expo-router';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { CircleAlert, History, Info, Users } from 'lucide-react-native';
+import { CircleAlert, History, Info, Plus, Users } from 'lucide-react-native';
 import { formatClock, pick } from '@njangi/shared';
 import {
   AGENT_MESSAGE_MAX,
@@ -43,7 +43,9 @@ import {
   useAgentStatus,
   useAgentStream,
   useSendAgentMessage,
+  useStartThread,
 } from '@/features/agent/useAgent';
+import { useAgentThread } from '@/state/agentThread';
 import { errorCode, errorDetails, errorMessage, unlockTime } from '@/features/errors/errorMessage';
 import { ActionCard } from '../shared/ActionCard';
 import { TabScreen } from '../shell/TabScreen';
@@ -60,16 +62,24 @@ const CHIPS = [
 ] as const;
 
 /**
- * Each group has its own thread with the agent. The thread is keyed by the active group, so
- * switching group remounts it: the draft, the member's line being sent, the streamed reply and any
- * error belong to the group that produced them and never show in another.
+ * Each group has its own conversations with the agent (D46: several, "+" starts a fresh one, the
+ * history reopens a past one). The thread is keyed by the group AND the conversation on screen, so
+ * switching either remounts it: the draft, the member's line being sent, the streamed reply and any
+ * error belong to the thread that produced them and never show in another.
  */
 export function NjangiTab({ compact = false }: { compact?: boolean } = {}) {
   const { group } = useActiveGroup();
-  return <NjangiThread key={group?.groupId ?? 'none'} compact={compact} />;
+  const selected = useAgentThread((s) => (group ? s.selected[group.groupId] : undefined));
+  return (
+    <NjangiThread
+      key={`${group?.groupId ?? 'none'}:${selected ?? 'current'}`}
+      compact={compact}
+      selectedId={selected ?? null}
+    />
+  );
 }
 
-function NjangiThread({ compact }: { compact: boolean }) {
+function NjangiThread({ compact, selectedId }: { compact: boolean; selectedId: string | null }) {
   const { t } = useTranslation();
   const lang = useLang();
   const router = useRouter();
@@ -82,8 +92,12 @@ function NjangiThread({ compact }: { compact: boolean }) {
   const { group, loading } = useActiveGroup();
   const groupId = group?.groupId ?? null;
   const status = useAgentStatus();
-  const conversation = useAgentConversation(groupId);
+  const conversation = useAgentConversation(groupId, selectedId);
   const send = useSendAgentMessage();
+  const startThread = useStartThread();
+  const selectThread = useAgentThread((s) => s.select);
+  // Every message goes to the conversation on screen (D46), once the server has said which it is.
+  const threadId = conversation.conversation?.id ?? selectedId ?? undefined;
   const { stream, reset } = useAgentStream(
     send.isPending,
     groupId,
@@ -125,7 +139,7 @@ function NjangiThread({ compact }: { compact: boolean }) {
       setReply(null);
       setSentText(text);
       sendMutate(
-        { text, groupId },
+        { text, groupId, ...(threadId ? { conversationId: threadId } : {}) },
         {
           onSuccess: (turn: AgentTurnDto) => setReply(turn.reply),
           onError: (error) => {
@@ -141,7 +155,7 @@ function NjangiThread({ compact }: { compact: boolean }) {
         },
       );
     },
-    [sendMutate, groupId, reset],
+    [sendMutate, groupId, threadId, reset],
   );
 
   if (loading) {
@@ -257,15 +271,33 @@ function NjangiThread({ compact }: { compact: boolean }) {
     >
       {roundLine}
       {compact ? null : (
-        <Touchable
-          onPress={() => router.push(newRoute('/agent-history'))}
-          accessibilityLabel={t('agentHistory.title')}
-        >
-          <View style={styles.historyLink}>
-            <History size={18} color={colors.iconSecondary} strokeWidth={2} />
-            <Txt variant="secondary">{t('agentHistory.title')}</Txt>
-          </View>
-        </Touchable>
+        <View style={styles.threadBar}>
+          <Touchable
+            onPress={() => router.push(newRoute('/agent-history'))}
+            accessibilityRole="button"
+            accessibilityLabel={t('agent.threads.history')}
+          >
+            <View style={styles.historyLink}>
+              <History size={18} color={colors.iconSecondary} strokeWidth={2} />
+              <Txt variant="secondary">{t('agent.threads.history')}</Txt>
+            </View>
+          </Touchable>
+          <Touchable
+            onPress={() =>
+              startThread.mutate(group.groupId, {
+                onSuccess: (thread) => selectThread(group.groupId, thread.id),
+              })
+            }
+            disabled={startThread.isPending || send.isPending || !online}
+            accessibilityRole="button"
+            accessibilityLabel={t('agent.threads.new')}
+          >
+            <View style={styles.historyLink}>
+              <Plus size={18} color={colors.iconSecondary} strokeWidth={2} />
+              <Txt variant="secondary">{t('agent.threads.new')}</Txt>
+            </View>
+          </Touchable>
+        </View>
       )}
 
       {!configured ? <AgentMessage text={notConfiguredText} /> : null}
@@ -430,10 +462,12 @@ function agentFailureText(error: unknown, t: TFunction, lang: 'fr' | 'en'): stri
 const styles = StyleSheet.create({
   center: { alignItems: 'center' },
   header: { gap: space.s1, paddingVertical: space.s2 },
+  threadBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   historyLink: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.s2,
+    minHeight: 48,
     paddingVertical: space.s2,
   },
   scroll: { flex: 1 },

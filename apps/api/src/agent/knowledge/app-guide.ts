@@ -603,11 +603,16 @@ export const APP_GUIDE: readonly GuideEntry[] = [
       'what did you do',
       'actions passees',
       'past actions',
+      'conversation',
+      'nouvelle conversation',
+      'new conversation',
+      'nouveau chat',
+      'new chat',
     ],
     routes: ['(app)/agent-history'],
     text: {
-      fr: 'Tout ce que j’ai consulté, préparé ou fait pour toi est listé dans «Historique de l’assistant» (onglet «Moi», liste «Réglages», ou le lien en haut de l’onglet «Njangi»). Seul toi le vois, pas même l’admin.',
-      en: 'Everything I looked at, prepared or did for you is listed in “Assistant history” (“Me” tab, “Settings” list, or the link at the top of the “Njangi” tab). Only you can see it, not even the admin.',
+      fr: 'Tu peux avoir plusieurs conversations avec moi dans chaque groupe. En haut de l’onglet «Njangi», «Nouvelle conversation» en ouvre une neuve (je repars sans l’historique de la précédente), et «Conversations» montre les anciennes : touche-en une pour la reprendre là où tu l’avais laissée. Tu trouves la même liste dans «Historique de l’assistant» (onglet «Moi», liste «Réglages»). Seul toi vois tes conversations, pas même l’admin.',
+      en: 'You can have several conversations with me in each group. At the top of the “Njangi” tab, “New conversation” starts a fresh one (I start again without the previous history), and “Conversations” shows the older ones: tap one to pick it up where you left it. The same list is in “Assistant history” (“Me” tab, “Settings” list). Only you see your conversations, not even the admin.',
     },
   },
   {

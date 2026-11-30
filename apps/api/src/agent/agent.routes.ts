@@ -5,13 +5,21 @@
 //   POST /v1/agent/messages                a member's message; the reply (also streamed)
 //   GET  /v1/agent/conversation            the member's own private conversation of a group (?groupId=)
 //   GET  /v1/agent/conversations/:id       the same, by id (someone else's: not found)
+//   GET  /v1/agent/conversations?groupId=  D46: the member's own conversations in a group
+//   POST /v1/agent/conversations           D46: "+", a fresh conversation in a group
 //   GET  /v1/agent/history                 "Historique de l'assistant", the member's own only
 import { Router } from 'express';
 import { z } from 'zod';
 import { uuidSchema } from '@njangi/shared/contracts/common';
-import { agentListQuerySchema, agentMessageRequestSchema } from '@njangi/shared/contracts/agent';
+import {
+  agentListQuerySchema,
+  agentMessageRequestSchema,
+  agentNewThreadRequestSchema,
+  agentThreadListQuerySchema,
+} from '@njangi/shared/contracts/agent';
 import { actorOf, requireAuth } from '../http/auth';
 import { handle } from '../http/validate';
+import { listOwnConversations, startConversation } from './conversations';
 import { agentError } from './errors';
 import { getOwnConversation, listAgentHistory } from './history';
 import { handleUserMessage } from './service/turns';
@@ -34,8 +42,26 @@ export function agentRoutes(): Router {
       const turn = await handleUserMessage(actorOf(req), {
         text: body.text,
         ...(body.groupId !== undefined ? { groupId: body.groupId } : {}),
+        ...(body.conversationId !== undefined ? { conversationId: body.conversationId } : {}),
       });
       res.json({ turn });
+    }),
+  );
+
+  // D46: the member's own conversations in a group, and "+" for a fresh one.
+  router.get(
+    '/conversations',
+    handle({ query: agentThreadListQuerySchema }, async ({ query }, req, res) => {
+      res.json({ conversations: await listOwnConversations(actorOf(req).userId, query.groupId) });
+    }),
+  );
+
+  router.post(
+    '/conversations',
+    handle({ body: agentNewThreadRequestSchema }, async ({ body }, req, res) => {
+      res
+        .status(201)
+        .json({ conversation: await startConversation(actorOf(req).userId, body.groupId) });
     }),
   );
 

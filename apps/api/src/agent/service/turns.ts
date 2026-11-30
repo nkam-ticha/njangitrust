@@ -77,23 +77,38 @@ export async function privateTurn(
  */
 export async function handleUserMessage(
   actor: AuthActor,
-  input: { text: string; groupId?: string | null },
+  input: { text: string; groupId?: string | null; conversationId?: string },
 ): Promise<AgentTurnDto> {
   if (!agentConfig().configured) throw agentError('AGENT_NOT_CONFIGURED');
   await consumeAgentMessage(actor.userId);
   return withTurnLease(actor.userId, async () => {
-    const groupId =
-      input.groupId === undefined
+    // D46: a conversation named by the app must be one of the member's own private ones, in the
+    // group the message is for; anything else is not found (nothing about another thread leaks).
+    const chosen = input.conversationId
+      ? await dbConversationStore.get(actor.userId, input.conversationId)
+      : null;
+    if (
+      input.conversationId &&
+      (!chosen ||
+        chosen.channel !== 'PRIVATE' ||
+        (input.groupId !== undefined && chosen.groupId !== input.groupId))
+    )
+      throw agentError('AGENT_TURN_NOT_FOUND');
+    const groupId = chosen
+      ? chosen.groupId
+      : input.groupId === undefined
         ? ((await dbConversationStore.latestPrivate(actor.userId))?.groupId ?? null)
         : input.groupId;
     // `buildCtx` checks that the member may read the group before a thread is created for it, so a
     // refused group id never gets a conversation.
     const ctx = await buildCtx(actor, { groupId, channel: 'PRIVATE', text: input.text });
-    const conversation = await dbConversationStore.open({
-      userId: actor.userId,
-      channel: 'PRIVATE',
-      groupId,
-    });
+    const conversation =
+      chosen ??
+      (await dbConversationStore.open({
+        userId: actor.userId,
+        channel: 'PRIVATE',
+        groupId,
+      }));
     return privateTurn(ctx, conversation, input.text);
   });
 }

@@ -1,21 +1,16 @@
-// "Historique de l'assistant" (spec 4.10): what Njangi looked at, prepared or did for the member. Only the
-// member sees it. A prepared action that is still pending can be opened here and confirmed as a card.
-import { useState } from 'react';
+// "Historique de l'assistant" (spec 4.10; D46): the member's own conversations with Njangi in the
+// active group, like a chat assistant. Each row is a past conversation (its first words and when it
+// was last used); tapping it reopens it in the Njangi tab exactly where it was left, and "+" starts
+// a fresh one with a clean context. Only the member sees their conversations.
 import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { CircleAlert } from 'lucide-react-native';
+import { CircleAlert, MessageSquare, Plus } from 'lucide-react-native';
 import { formatDateTime } from '@njangi/shared';
-import {
-  pendingActionResponseSchema,
-  type PendingActionDto,
-} from '@njangi/shared/contracts/pending-actions';
-import { useMutation } from '@tanstack/react-query';
-import { api } from '@/api/client';
 import { space } from '@/theme';
 import {
   AppHeader,
-  BottomSheet,
+  Button,
   EmptyState,
   GroupedList,
   ListRow,
@@ -23,26 +18,35 @@ import {
   Txt,
   useLang,
 } from '@/ui';
-import { useAgentHistory } from '@/features/agent/useAgent';
+import { useConnectivity } from '@/state/connectivity';
+import { useAgentThread } from '@/state/agentThread';
+import { useActiveGroup } from '@/features/groups/useGroups';
+import { useAgentThreads, useStartThread } from '@/features/agent/useAgent';
 import { errorMessage } from '@/features/errors/errorMessage';
-import { ActionCard } from '../shared/ActionCard';
 import { Screen } from '../shared/Screen';
 
 export function AgentHistoryScreen() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const lang = useLang();
   const router = useRouter();
-  const history = useAgentHistory();
-  const open = useMutation({
-    mutationFn: (id: string) =>
-      api.get(`/v1/pending-actions/${id}`, { schema: pendingActionResponseSchema }),
-  });
-  const [card, setCard] = useState<PendingActionDto | null>(null);
-  const items = history.data?.pages.flatMap((p) => p.items) ?? [];
-  const toolLabel = (tool: string) => {
-    const key = `agentHistory.tools.${tool}`;
-    return i18n.exists(key) ? t(key as 'agentHistory.tools.get_funds') : tool;
+  const online = useConnectivity((s) => s.online);
+  const { group } = useActiveGroup();
+  const groupId = group?.groupId ?? null;
+  const threads = useAgentThreads(groupId);
+  const start = useStartThread();
+  const select = useAgentThread((s) => s.select);
+  const selected = useAgentThread((s) => (groupId ? s.selected[groupId] : undefined));
+
+  /** Opens a conversation in the Njangi tab. */
+  const open = (conversationId: string) => {
+    if (!groupId) return;
+    select(groupId, conversationId);
+    router.navigate('/');
   };
+
+  const list = threads.data ?? [];
+  // The conversation on screen in the Njangi tab: the one chosen, else the server's current one.
+  const shownId = selected ?? list.find((thread) => thread.current)?.id ?? null;
 
   return (
     <Screen
@@ -54,65 +58,61 @@ export function AgentHistoryScreen() {
         />
       }
     >
-      <Txt color="textSecondary">{t('agentHistory.help')}</Txt>
-      {history.isPending ? <SkeletonRows rows={5} /> : null}
-      {history.isError ? (
+      {group ? (
+        <Txt color="textSecondary">{t('agent.threads.help', { group: group.name })}</Txt>
+      ) : null}
+      {group ? (
+        <Button
+          fullWidth
+          icon={Plus}
+          label={t('agent.threads.new')}
+          loading={start.isPending}
+          offline={!online}
+          onPress={() => start.mutate(group.groupId, { onSuccess: (thread) => open(thread.id) })}
+        />
+      ) : null}
+      {start.error ? (
+        <Txt variant="secondary" color="textDanger" accessibilityLiveRegion="polite">
+          {errorMessage(start.error, t, lang)}
+        </Txt>
+      ) : null}
+      {threads.isPending && groupId ? <SkeletonRows rows={5} /> : null}
+      {threads.isError ? (
         <EmptyState
           icon={CircleAlert}
           title={t('emptyStates.loadFailed.title')}
-          body={errorMessage(history.error, t, lang)}
+          body={errorMessage(threads.error, t, lang)}
           actionLabel={t('common.actions.retry')}
-          onAction={() => void history.refetch()}
+          onAction={() => void threads.refetch()}
         />
       ) : null}
-      {history.isSuccess && !items.length ? (
+      {threads.isSuccess && !list.length ? (
         <EmptyState
-          icon={CircleAlert}
-          title={t('agentHistory.title')}
-          body={t('agentHistory.empty')}
+          icon={MessageSquare}
+          title={t('agent.threads.history')}
+          body={t('agent.threads.empty')}
         />
       ) : null}
-      {items.length ? (
+      {list.length ? (
         <View style={styles.flush}>
           <GroupedList>
-            {items.map((item) => (
+            {list.map((thread) => (
               <ListRow
-                key={item.id}
-                titleWeight="regular"
-                title={toolLabel(item.tool)}
-                subtitle={`${t(`agentHistory.status.${item.status}`)} · ${formatDateTime(item.createdAt, lang)}`}
-                chevron={!!item.pendingActionId && item.status === 'prepared'}
-                onPress={
-                  item.pendingActionId && item.status === 'prepared'
-                    ? () =>
-                        open.mutate(item.pendingActionId!, {
-                          onSuccess: ({ action }) => setCard(action),
-                        })
-                    : undefined
-                }
+                key={thread.id}
+                titleWeight={thread.id === shownId ? 'strong' : 'regular'}
+                title={thread.title ?? t('agent.threads.untitled')}
+                subtitle={[
+                  formatDateTime(thread.lastMessageAt ?? thread.createdAt, lang),
+                  thread.id === shownId ? t('agent.threads.current') : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                chevron
+                onPress={() => open(thread.id)}
               />
             ))}
           </GroupedList>
         </View>
-      ) : null}
-      <BottomSheet visible={!!card} onClose={() => setCard(null)} title={t('agentHistory.title')}>
-        {card ? (
-          card.status === 'PENDING' ? (
-            <ActionCard
-              action={card}
-              onClose={() => setCard(null)}
-              onConfirmed={() => setCard(null)}
-              onCancelled={() => setCard(null)}
-            />
-          ) : (
-            <Txt>{t('agentHistory.status.expired')}</Txt>
-          )
-        ) : null}
-      </BottomSheet>
-      {open.error ? (
-        <Txt variant="secondary" color="textDanger">
-          {errorMessage(open.error, t, lang)}
-        </Txt>
       ) : null}
       <View style={styles.spacer} />
     </Screen>

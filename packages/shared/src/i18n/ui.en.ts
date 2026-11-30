@@ -694,6 +694,15 @@ export const uiEn: UiCopyShape = {
   // Njangi tab: the agent (spec 1.4, Part 4)
 
   agent: {
+    // D46: several conversations with Njangi per group.
+    threads: {
+      history: 'Conversations',
+      new: 'New conversation',
+      untitled: 'New conversation',
+      current: 'Open',
+      help: 'Your conversations with Njangi in {{group}}. Tap one to pick it up where you left it.',
+      empty: 'No conversation yet. Ask Njangi your first question.',
+    },
     header: {
       a11y: 'Round status. Tap to open the funds.',
       round: 'Round {{round}} of {{total}}',

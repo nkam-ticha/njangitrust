@@ -1,5 +1,6 @@
-// The PostgreSQL conversation store. One private conversation per member AND group, and one
-// group-channel conversation per member and group: what the agent remembers never crosses groups.
+// The PostgreSQL conversation store. Private conversations per member AND group (D46: several,
+// the one used last is current), and one group-channel conversation per member and group: what the
+// agent remembers never crosses groups, nor conversations.
 import { clock } from '../../lib/clock';
 import type { Prisma } from '../../lib/prisma';
 import { getPrisma } from '../../lib/prisma';
@@ -43,14 +44,38 @@ function toConversation(row: Prisma.AgentConversationGetPayload<object>): Conver
   };
 }
 
+/**
+ * D46: a member may have several private conversations in one group (a "+" starts a fresh one; the
+ * older ones stay in the history and can be reopened). The CURRENT one is the conversation used
+ * last: the one whose newest line is the most recent, a fresh one with no line yet counting from its
+ * creation. Exact match on the group, `null` included: a thread never serves another group.
+ */
+export async function currentConversationRow(
+  input: { userId: string; channel: Conversation['channel']; groupId: string | null },
+  db: Prisma.TransactionClient | ReturnType<typeof getPrisma> = getPrisma(),
+) {
+  const rows = await db.agentConversation.findMany({
+    where: { userId: input.userId, channel: input.channel, groupId: input.groupId },
+    orderBy: { createdAt: 'desc' },
+    take: 100,
+    include: { messages: { select: { createdAt: true }, orderBy: { createdAt: 'desc' }, take: 1 } },
+  });
+  let best: (typeof rows)[number] | null = null;
+  let bestAt = -Infinity;
+  for (const row of rows) {
+    const at = (row.messages[0]?.createdAt ?? row.createdAt).getTime();
+    if (at > bestAt) {
+      best = row;
+      bestAt = at;
+    }
+  }
+  return best;
+}
+
 export const dbConversationStore: ConversationStore = {
   async open({ userId, channel, groupId }) {
     const db = getPrisma();
-    // Exact match on the group, `null` included: a thread never serves another group.
-    const existing = await db.agentConversation.findFirst({
-      where: { userId, channel, groupId },
-      orderBy: { createdAt: 'asc' },
-    });
+    const existing = await currentConversationRow({ userId, channel, groupId }, db);
     const row =
       existing ?? (await db.agentConversation.create({ data: { userId, channel, groupId } }));
     return toConversation(row);

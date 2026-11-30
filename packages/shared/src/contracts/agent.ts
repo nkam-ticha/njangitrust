@@ -30,6 +30,8 @@ export const agentTextSchema = z
 export const agentMessageRequestSchema = z.strictObject({
   text: agentTextSchema,
   groupId: uuidSchema.nullable().optional(),
+  /** D46: the conversation on screen (one of the member's own in that group); omitted = the current one. */
+  conversationId: uuidSchema.optional(),
 });
 export type AgentMessageRequest = z.infer<typeof agentMessageRequestSchema>;
 
@@ -105,6 +107,28 @@ export const agentListQuerySchema = z.strictObject({
   /** Each group has its own conversation: which one to read. Omitted = the one used last. */
   groupId: uuidSchema.optional(),
 });
+
+/**
+ * D46: one of the member's own private conversations in a group, for the list of past conversations.
+ * `title` is the first words of the member's first message (null before any message).
+ */
+export const agentThreadSchema = z.strictObject({
+  id: uuidSchema,
+  groupId: uuidSchema.nullable(),
+  title: z.string().nullable(),
+  createdAt: instantSchema,
+  /** The newest line; null for a fresh conversation with no message yet. */
+  lastMessageAt: instantSchema.nullable(),
+  /** The conversation that opens by default (the one used last). */
+  current: z.boolean(),
+});
+export type AgentThreadDto = z.infer<typeof agentThreadSchema>;
+/** GET /v1/agent/conversations?groupId= : newest activity first. */
+export const agentThreadListSchema = z.strictObject({ conversations: z.array(agentThreadSchema) });
+export const agentThreadListQuerySchema = z.strictObject({ groupId: uuidSchema });
+/** POST /v1/agent/conversations: a fresh conversation (no history, no summary) in that group. */
+export const agentNewThreadRequestSchema = z.strictObject({ groupId: uuidSchema });
+export const agentNewThreadResponseSchema = z.strictObject({ conversation: agentThreadSchema });
 
 /** "Historique de l'assistant" (4.10): what the agent looked at, prepared or did for the member. */
 export const agentHistoryItemSchema = z.strictObject({

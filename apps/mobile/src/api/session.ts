@@ -15,6 +15,7 @@ import {
   refreshAccessToken,
   setRefreshHandler,
 } from './client';
+import { useAgentThread } from '@/state/agentThread';
 import { queryClient } from './queryClient';
 import { refreshStore } from './refreshStore';
 import { connectSocket, disconnectSocket } from './socket';
@@ -35,6 +36,7 @@ async function clearLocalSession(): Promise<void> {
   disconnectSocket();
   // Nothing from one member's session may remain for the next person on this device.
   queryClient.clear();
+  useAgentThread.setState({ selected: {} });
 }
 
 /** True when a failure says nothing about the session: no network, or the server is down. */

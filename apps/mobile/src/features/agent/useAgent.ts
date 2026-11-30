@@ -14,7 +14,9 @@ import {
   agentConversationSchema,
   agentHistorySchema,
   agentMessageRequestSchema,
+  agentNewThreadResponseSchema,
   agentStatusSchema,
+  agentThreadListSchema,
   agentTurnResponseSchema,
   type AgentDeltaPayload,
   type AgentConversationDto,
@@ -25,7 +27,13 @@ import {
 import { api } from '@/api/client';
 import { getSocket, withSocket } from '@/api/socket';
 import { seedPendingActions } from '@/features/pendingActions/seed';
-import { belongsToThread, conversationKey, conversationPrefix } from './keys';
+import {
+  belongsToThread,
+  conversationKey,
+  conversationPrefix,
+  groupThreadsKey,
+  threadListKey,
+} from './keys';
 import { applyDelta, type AgentStream } from './stream';
 
 export const agentKeys = {
@@ -55,20 +63,23 @@ export function useAgentStatus() {
 }
 
 /**
- * The member's private thread with the agent in one group (each group has its own), newest page
- * first on the server; returned oldest first here.
+ * One private thread with the agent in a group, newest page first on the server; returned oldest
+ * first here. D46: `conversationId` reopens a past conversation; without it, the group's current one.
  */
-export function useAgentConversation(groupId: string | null) {
+export function useAgentConversation(groupId: string | null, conversationId?: string | null) {
   const qc = useQueryClient();
   const query = useInfiniteQuery({
-    queryKey: conversationKey(groupId),
+    queryKey: conversationKey(groupId, conversationId),
     enabled: !!groupId,
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam }) => {
       const params = new URLSearchParams({ limit: '30' });
-      if (groupId) params.set('groupId', groupId);
       if (pageParam) params.set('before', pageParam);
-      const page = await api.get(`/v1/agent/conversation?${params.toString()}`, {
+      if (!conversationId && groupId) params.set('groupId', groupId);
+      const path = conversationId
+        ? `/v1/agent/conversations/${conversationId}`
+        : '/v1/agent/conversation';
+      const page = await api.get(`${path}?${params.toString()}`, {
         schema: agentConversationSchema,
       });
       // The cards of every reply (from the server) go into the card cache: they show their real
@@ -93,6 +104,39 @@ export function useAgentConversation(groupId: string | null) {
   const conversation: AgentConversationDto['conversation'] =
     query.data?.pages[0]?.conversation ?? null;
   return { ...query, messages, conversation };
+}
+
+/** D46: the member's own conversations in a group, newest activity first. */
+export function useAgentThreads(groupId: string | null) {
+  return useQuery({
+    queryKey: threadListKey(groupId),
+    enabled: !!groupId,
+    queryFn: async () =>
+      (
+        await api.get(`/v1/agent/conversations?groupId=${groupId ?? ''}`, {
+          schema: agentThreadListSchema,
+        })
+      ).conversations,
+  });
+}
+
+/** D46: "+", a fresh conversation in the group (an empty current one is reused by the server). */
+export function useStartThread() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (groupId: string) =>
+      (
+        await api.post(
+          '/v1/agent/conversations',
+          { groupId },
+          { schema: agentNewThreadResponseSchema },
+        )
+      ).conversation,
+    onSuccess: (thread) => {
+      void qc.invalidateQueries({ queryKey: groupThreadsKey(thread.groupId) });
+      void qc.invalidateQueries({ queryKey: threadListKey(thread.groupId) });
+    },
+  });
 }
 
 export function useAgentHistory() {
@@ -130,7 +174,8 @@ export function useAgentStream(
         if (!belongsToThread(conversationId, turn.conversationId)) return;
         clearTimeout(refreshTimer.current);
         refreshTimer.current = setTimeout(() => {
-          void qc.invalidateQueries({ queryKey: conversationKey(groupId) });
+          void qc.invalidateQueries({ queryKey: groupThreadsKey(groupId) });
+          void qc.invalidateQueries({ queryKey: threadListKey(groupId) });
         }, 250);
       };
       const onDelta = (delta: AgentDeltaPayload) => setStream((s) => applyDelta(s, delta));
@@ -176,7 +221,8 @@ export function useSendAgentMessage() {
       ).turn,
     onSuccess: (turn) => seedPendingActions(qc, turn.actions),
     onSettled: (_turn, _error, variables) => {
-      void qc.invalidateQueries({ queryKey: conversationKey(variables.groupId ?? null) });
+      void qc.invalidateQueries({ queryKey: groupThreadsKey(variables.groupId ?? null) });
+      void qc.invalidateQueries({ queryKey: threadListKey(variables.groupId ?? null) });
       // The history list only needs to be read again the next time it is opened.
       void qc.invalidateQueries({ queryKey: agentKeys.history, refetchType: 'none' });
     },

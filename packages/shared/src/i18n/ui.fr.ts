@@ -704,6 +704,15 @@ export const uiFr = {
   // Njangi tab: the agent (spec 1.4, Part 4)
 
   agent: {
+    // D46: plusieurs conversations avec Njangi par groupe.
+    threads: {
+      history: 'Conversations',
+      new: 'Nouvelle conversation',
+      untitled: 'Nouvelle conversation',
+      current: 'Ouverte',
+      help: 'Tes conversations avec Njangi dans {{group}}. Touche-en une pour la reprendre là où tu l’avais laissée.',
+      empty: 'Aucune conversation pour l’instant. Pose ta première question à Njangi.',
+    },
     header: {
       a11y: 'État du tour. Touche pour ouvrir la caisse.',
       round: 'Tour {{round}} sur {{total}}',
