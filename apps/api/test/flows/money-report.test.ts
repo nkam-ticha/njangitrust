@@ -223,12 +223,14 @@ describe('GET /v1/me/money-report/file: the PDF', () => {
     const { body } = await linkFor(w.lateMember);
     const token = new URL(body.url).searchParams.get('t')!;
     const [userId, exp, lang, sig] = token.split('.') as [string, string, string, string];
+    // The late member is drawn by the rotation, so it may be Bea: take a member who is not them.
+    const other = [w.bea, w.carl].find((m) => m.id !== w.lateMember.id)!;
     const attempts = [
       '/v1/me/money-report/file',
       '/v1/me/money-report/file?t=',
       '/v1/me/money-report/file?t=nonsense',
       // Member A's token carrying member B's id.
-      `/v1/me/money-report/file?t=${[w.bea.id, exp, lang, sig].join('.')}`,
+      `/v1/me/money-report/file?t=${[other.id, exp, lang, sig].join('.')}`,
       // A longer life, another language, a damaged signature.
       `/v1/me/money-report/file?t=${[userId, Number(exp) + 3_600, lang, sig].join('.')}`,
       `/v1/me/money-report/file?t=${[userId, exp, lang === 'fr' ? 'en' : 'fr', sig].join('.')}`,
