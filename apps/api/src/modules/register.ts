@@ -8,6 +8,7 @@ import { leaveAtCycleEndHandler } from './members';
 import { registerActionHandler } from './pending-actions';
 import { registerNotificationJobs } from './notifications';
 import { registerMeetingJobs } from './meetings/meetings.jobs';
+import { registerPaymentReminders } from './payments/payments.reminders';
 import { chatAnnounceHandler, chatHideHandler, chatPostHandler } from './chat';
 import {
   meetingAgendaAddHandler,
@@ -18,6 +19,7 @@ import {
   meetingExcuseHandler,
   meetingPublishMinutesHandler,
   meetingScheduleHandler,
+  registerMeetingPorts,
 } from './meetings';
 import { registerStatementJobs } from './statements';
 import { registerRetentionJobs } from './retention';
@@ -48,8 +50,9 @@ import {
   requestLoanHandler,
   scheduleApprovedLoanDisbursement,
 } from './loans';
-import { registerFineJobs } from './fines';
+import { absenceFinesPort, agendaMoneyPort, registerFineJobs } from './fines';
 import { registerReconciliationJobs } from './reconciliation';
+import { registerWalletJobs, walletCashOutHandler, walletTopUpHandler } from './wallet';
 import { placeBidHandler, registerBiddingJobs } from './bids';
 import { registerGovernancePorts } from './proposals';
 import { appendLedgerEntry } from './ledger';
@@ -92,6 +95,8 @@ export function registerActionHandlers(): void {
   registerActionHandler(leaveAtCycleEndHandler);
   registerActionHandler(payHandler);
   registerActionHandler(withdrawHandler);
+  registerActionHandler(walletTopUpHandler);
+  registerActionHandler(walletCashOutHandler);
   registerActionHandler(requestLoanHandler);
   registerActionHandler(decideLoanHandler);
   registerActionHandler(placeBidHandler);
@@ -151,6 +156,14 @@ function registerMoneyLedgerEvents(): void {
   });
 }
 
+let meetingPortsRegistered = false;
+/** R6.3, R15.2: meetings post absence fines and read their agenda's money lines through the fines module. */
+function registerMeetingMoney(): void {
+  if (meetingPortsRegistered) return;
+  meetingPortsRegistered = true;
+  registerMeetingPorts({ money: agendaMoneyPort, absenceFines: absenceFinesPort });
+}
+
 let jobsRegistered = false;
 
 /** Registers every job processor and schedule. The server starts workers for them; without workers
@@ -161,10 +174,12 @@ export function registerJobs(): void {
   jobsRegistered = true;
   registerAgentJobs();
   registerMoneyLedgerEvents();
+  registerMeetingMoney();
   registerPendingActionJobs();
   registerProposalJobs();
   registerNotificationJobs();
   registerMeetingJobs();
+  registerPaymentReminders();
   registerCycleJobs();
   registerPaymentJobs();
   registerCampayRechecks({ payment: pollPaymentIntent, disbursement: pollDisbursement });
@@ -174,6 +189,7 @@ export function registerJobs(): void {
   registerFineJobs();
   registerBiddingJobs();
   registerReconciliationJobs();
+  registerWalletJobs();
   registerSolidarityJobs();
   registerStatementJobs();
   registerRetentionJobs();
