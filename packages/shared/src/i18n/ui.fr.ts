@@ -170,8 +170,7 @@ export const uiFr = {
     forbidden: 'Tu n’as pas accès à cette action.',
     adminOnly: 'Seul l’admin du groupe peut faire cela.',
     notFound: 'Cet élément n’existe plus.',
-    leftMember:
-      'Tu as quitté ce groupe. Tes relevés et l’export de tes données restent disponibles.',
+    leftMember: 'Tu as quitté ce groupe. Tes relevés et ton dossier financier restent disponibles.',
     rateLimited: 'Trop de demandes en peu de temps. Réessaie à {{time}}.',
     validation: {
       required: 'Ce champ est obligatoire.',
@@ -401,7 +400,8 @@ export const uiFr = {
       checkbox: 'J’accepte que NjangiTrust traite mes données pour faire fonctionner ma njangi.',
       version: 'Version {{version}}',
       required: 'Coche la case pour continuer.',
-      rights: 'Tu peux exporter tes données ou supprimer ton compte à tout moment, dans Moi.',
+      rights:
+        'Tu peux obtenir ton dossier financier ou supprimer ton compte à tout moment, dans Moi.',
     },
     pin: {
       createTitle: 'Choisis ton code PIN',
@@ -747,7 +747,7 @@ export const uiFr = {
       notStartedMember: 'Le cycle n’a pas encore commencé. Je te préviens dès le premier tour.',
       withdrawalsPaused:
         'Les retraits du groupe sont en pause : la vérification du jour a trouvé un écart. Tes paiements restent possibles.',
-      left: 'Tu as quitté {{group}}. Je peux encore t’envoyer tes relevés ou l’export de tes données.',
+      left: 'Tu as quitté {{group}}. Tes relevés et ton dossier financier restent disponibles dans Moi.',
     },
     chips: {
       pay: 'Payer ma cotisation',
@@ -1487,17 +1487,6 @@ export const uiFr = {
         allMembers: 'Tous les membres',
       },
       export: 'Exporter',
-      exportTitle: 'Exporter le registre',
-      exportCsv: 'Tableur (CSV)',
-      exportJson: 'Données (JSON)',
-      exportHelp: 'Toutes les opérations, écritures et empreintes. Les numéros sont masqués.',
-      exportJsonHelp: 'Pour vérifier le registre avec l’outil de vérification.',
-      exportCsvHelp: 'Pour l’ouvrir dans Excel ou Google Sheets.',
-      exportPhoneNote:
-        'Sur le téléphone, le contenu s’ouvre dans la feuille de partage. Enregistre-le dans Fichiers ou envoie-le par e-mail ou WhatsApp.',
-      exportDone: 'Registre exporté.',
-      exportTooLarge:
-        'Le registre est trop long pour être partagé depuis le téléphone. Exporte-le depuis la version web.',
       empty: 'Aucune opération pour ces filtres. Retire un filtre pour tout voir.',
       emptyAll: 'Le registre est vide. La première opération apparaîtra au premier paiement.',
       rowA11y: '{{date}}, {{description}}, {{amount}}, référence {{ref}}',
@@ -2302,18 +2291,6 @@ export const uiFr = {
     whatOthersSee: 'Ce que les autres membres voient',
     whatOthersSeeBody:
       'Ton nom, tes paiements dans le registre, ta fiabilité et tes votes non secrets. Jamais tes numéros.',
-    export: {
-      title: 'Exporter mes données',
-      body: 'Un fichier avec ton profil, tes paiements, tes votes non secrets et ton historique de l’assistant.',
-      action: 'Préparer l’export',
-      preparing: 'Préparation de l’export…',
-      ready: 'Ton export est prêt.',
-      ownOnly:
-        'Le fichier ne contient que tes propres données : ni les numéros des autres membres, ni les votes secrets, ni ton code PIN.',
-      tooLarge:
-        'Le fichier est trop long pour être partagé depuis le téléphone. Exporte-le depuis la version web.',
-      json: 'Fichier complet de mes données (JSON, technique)',
-    },
     moneyReport: {
       title: 'Exporter mon dossier financier (PDF)',
       hint: 'Ouvre le document dans ton navigateur',

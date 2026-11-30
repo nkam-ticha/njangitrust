@@ -169,7 +169,7 @@ export const uiEn: UiCopyShape = {
     adminOnly: 'Only the group’s admin can do this.',
     notFound: 'This item no longer exists.',
     leftMember:
-      'You have left this group. Your statements and your data export are still available.',
+      'You have left this group. Your statements and your financial record are still available.',
     rateLimited: 'Too many requests in a short time. Try again at {{time}}.',
     validation: {
       required: 'This field is required.',
@@ -395,7 +395,7 @@ export const uiEn: UiCopyShape = {
       checkbox: 'I agree that NjangiTrust processes my data to run my njangi.',
       version: 'Version {{version}}',
       required: 'Tick the box to continue.',
-      rights: 'You can export your data or delete your account at any time, in Me.',
+      rights: 'You can get your financial record or delete your account at any time, in Me.',
     },
     pin: {
       createTitle: 'Choose your PIN',
@@ -737,7 +737,7 @@ export const uiEn: UiCopyShape = {
       notStartedMember: 'The cycle hasn’t started yet. I’ll tell you when the first round opens.',
       withdrawalsPaused:
         'The group’s withdrawals are paused: today’s check found a difference. Your payments still work.',
-      left: 'You have left {{group}}. I can still send you your statements or your data export.',
+      left: 'You have left {{group}}. Your statements and your financial record are still available in Me.',
     },
     chips: {
       pay: 'Pay my contribution',
@@ -1446,17 +1446,6 @@ export const uiEn: UiCopyShape = {
         allMembers: 'All members',
       },
       export: 'Export',
-      exportTitle: 'Export the records',
-      exportCsv: 'Spreadsheet (CSV)',
-      exportJson: 'Data (JSON)',
-      exportHelp: 'Every entry, posting and fingerprint. Numbers are masked.',
-      exportJsonHelp: 'To verify the records with the verification tool.',
-      exportCsvHelp: 'To open in Excel or Google Sheets.',
-      exportPhoneNote:
-        'On the phone, the content opens in the share sheet. Save it to Files or send it by email or WhatsApp.',
-      exportDone: 'Records exported.',
-      exportTooLarge:
-        'The records are too long to share from the phone. Export them from the web version.',
       empty: 'No entries for these filters. Remove a filter to see everything.',
       emptyAll: 'The records are empty. The first entry appears with the first payment.',
       rowA11y: '{{date}}, {{description}}, {{amount}}, reference {{ref}}',
@@ -2257,17 +2246,6 @@ export const uiEn: UiCopyShape = {
     whatOthersSee: 'What other members see',
     whatOthersSeeBody:
       'Your name, your payments in the records, your reliability and your non-secret votes. Never your numbers.',
-    export: {
-      title: 'Export my data',
-      body: 'A file with your profile, your payments, your non-secret votes and your assistant history.',
-      action: 'Prepare the export',
-      preparing: 'Preparing the export…',
-      ready: 'Your export is ready.',
-      ownOnly:
-        'The file holds only your own data: no other member’s number, no secret vote, no PIN.',
-      tooLarge: 'The file is too long to share from the phone. Export it from the web version.',
-      json: 'Complete data file (JSON, technical)',
-    },
     moneyReport: {
       title: 'Export my financial record (PDF)',
       hint: 'Opens the document in your browser',
