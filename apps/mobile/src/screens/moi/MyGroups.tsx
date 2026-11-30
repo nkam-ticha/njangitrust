@@ -1,10 +1,12 @@
 // Moi > Mes groupes (FSD GRP-05): one card per group with its name, my role, the round in progress, what
-// I owe now, what I can withdraw, unread messages and open votes. Every figure is the server's
+// I owe now, what I can withdraw, unread messages and open votes. With several groups only the active one
+// shows until the member taps "See all my groups". Every figure is the server's
 // (GET /me/summary); nothing is added up across groups. Tapping a card makes that group the active one.
 // While the summary loads, or if it cannot be read, each group still shows as a plain row.
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Check } from 'lucide-react-native';
+import { Check, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { formatDateShort } from '@njangi/shared';
 import type { MyGroupDto, SummaryGroupDto } from '@njangi/shared/contracts/me';
 import { radius, space, useTheme } from '@/theme';
@@ -18,11 +20,22 @@ interface MyGroupsProps {
 }
 
 export function MyGroups({ groups, activeId, onSelect }: MyGroupsProps) {
+  const { t } = useTranslation();
+  const { colors } = useTheme();
   const summary = useCombinedSummary();
+  // With several groups the section shows only the active one, so it never crowds the screen; one tap
+  // on "See all my groups" opens the full list.
+  const [open, setOpen] = useState(false);
   const byId = new Map((summary.data?.groups ?? []).map((g) => [g.groupId, g]));
+  const ordered = [...groups].sort(
+    (a, b) => Number(b.groupId === activeId) - Number(a.groupId === activeId),
+  );
+  const collapsible = groups.length > 1;
+  const shown = collapsible && !open ? ordered.slice(0, 1) : ordered;
+  const Chevron = open ? ChevronUp : ChevronDown;
   return (
     <View style={styles.list}>
-      {groups.map((group) => (
+      {shown.map((group) => (
         <GroupCard
           key={group.groupId}
           group={group}
@@ -31,6 +44,24 @@ export function MyGroups({ groups, activeId, onSelect }: MyGroupsProps) {
           onSelect={() => onSelect(group.groupId)}
         />
       ))}
+      {collapsible ? (
+        <Touchable
+          onPress={() => setOpen((value) => !value)}
+          radius={radius.group}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={
+            open ? t('moi.groupsShowLess') : t('moi.groupsShowAll', { count: groups.length })
+          }
+        >
+          <View style={[styles.toggle, { borderColor: colors.divider }]}>
+            <Txt variant="bodyStrong" color="primary" style={styles.flex}>
+              {open ? t('moi.groupsShowLess') : t('moi.groupsShowAll', { count: groups.length })}
+            </Txt>
+            <Chevron size={20} color={colors.iconActive} strokeWidth={2} />
+          </View>
+        </Touchable>
+      ) : null}
     </View>
   );
 }
@@ -155,6 +186,15 @@ function Figure({ label, children }: { label: string; children: React.ReactNode 
 
 const styles = StyleSheet.create({
   list: { gap: space.s3 },
+  toggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.s2,
+    borderWidth: 1,
+    borderRadius: radius.group,
+    paddingHorizontal: space.s4,
+    minHeight: 48,
+  },
   card: {
     borderWidth: 1,
     borderRadius: radius.group,
