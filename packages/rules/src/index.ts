@@ -69,3 +69,6 @@ export * from './registry';
 
 // Member statements: lines, totals, periods and the verification code (2.14)
 export * from './statements';
+
+// Member wallet: its own ledger, limits and the checks of top-ups, payments and cash-outs (D44)
+export * from './wallet';
