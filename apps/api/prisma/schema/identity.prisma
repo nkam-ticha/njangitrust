@@ -34,6 +34,8 @@ model User {
   conversations     AgentConversation[]
   auditLogs         AuditLog[]
   uploadTickets     UploadTicket[]
+  /// D44: the member's personal wallet, created at the first top-up, payment or payout.
+  wallet            Wallet?
 }
 
 enum DevicePlatform {

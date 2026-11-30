@@ -1,0 +1,142 @@
+// The member wallet (D44): one per user, shared by all their groups, with its own double-entry,
+// append-only, hash-chained ledger (separate from the groups' ledgers, 2.5).
+//
+// Database protections (migration 20261128120000_member_wallets):
+// - a trigger refuses UPDATE, DELETE and TRUNCATE on WalletEntry and WalletPosting for every role;
+// - njangi_app has no UPDATE, DELETE or TRUNCATE privilege on them;
+// - seq must be the wallet's previous seq + 1 (starting at 1) and prevHash the previous hash (or
+//   SHA-256("njangitrust:wallet:" + userId) for seq 1);
+// - the postings of each entry must sum to zero when the database transaction commits.
+// Accounts: `wallet:user:<userId>` (liability) and `cash:operator` (asset). Amounts are whole FCFA.
+
+enum WalletEntryType {
+  /// Money added from Mobile Money.
+  TOPUP
+  /// Money sent to Mobile Money (taken from the wallet when sent).
+  CASHOUT_SENT
+  /// A cash-out the operator refused: the exact negation of the send.
+  CASHOUT_RETURNED
+  /// A payment to one of the member's groups.
+  GROUP_PAYMENT
+  /// Money from one of the member's groups (withdrawal, loan, solidarity payout).
+  GROUP_PAYOUT
+  /// A payment taken from the wallet that could not be settled in the group: the exact negation of
+  /// the GROUP_PAYMENT, so the member has the money back (H1, migration 20261129090000).
+  GROUP_PAYMENT_REVERSED
+}
+
+/// Created lazily with an upsert; also the row locked FOR UPDATE while an entry is appended.
+model Wallet {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  userId    String   @unique @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  entries  WalletEntry[]
+  topUps   WalletTopUp[]
+  cashOuts WalletCashOut[]
+}
+
+model WalletEntry {
+  /// Part of the hashed content: the wallet service sets it before sealing.
+  id            String          @id @db.Uuid
+  createdAt     DateTime        @default(now()) @db.Timestamptz(3)
+  walletId      String          @db.Uuid
+  wallet        Wallet          @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  /// Gap-free per wallet, starting at 1.
+  seq           Int
+  type          WalletEntryType
+  /// Above zero; the direction comes from the type.
+  amount        Int
+  /// The member's own group (GROUP_PAYMENT, GROUP_PAYOUT); a plain id, the group is read by id.
+  groupId       String?         @db.Uuid
+  /// The operation behind the entry (WalletTopUp, WalletCashOut, PaymentIntent, Disbursement).
+  refType       String
+  refId         String
+  occurredAt    DateTime        @db.Timestamptz(3)
+  descriptionFr String
+  descriptionEn String
+  /// Canonical-JSON-safe values only (integers, strings, booleans, null).
+  metadata      Json            @default("{}")
+  prevHash      String
+  hash          String          @unique
+
+  postings WalletPosting[]
+
+  @@unique([walletId, seq])
+  /// An operation is booked once per type: the idempotency key of every wallet operation.
+  @@unique([type, refType, refId])
+  @@index([groupId])
+}
+
+/// Debit positive, credit negative; the postings of an entry sum to zero.
+model WalletPosting {
+  id        String      @id @default(uuid()) @db.Uuid
+  createdAt DateTime    @default(now()) @db.Timestamptz(3)
+  entryId   String      @db.Uuid
+  entry     WalletEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  /// `wallet:user:<userId>` or `cash:operator`.
+  account   String
+  amount    Int
+
+  @@index([entryId])
+  @@index([account])
+}
+
+/// Mobile Money in. Like PaymentIntent: `id` is the externalRef sent to the edge provider.
+model WalletTopUp {
+  id            String        @id @default(uuid()) @db.Uuid
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @db.Timestamptz(3)
+  walletId      String        @db.Uuid
+  wallet        Wallet        @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  amount        Int
+  /// E.164 number used for this operation (R13.3).
+  phoneSnapshot String
+  provider      String
+  providerRef   String?       @unique
+  status        PaymentStatus @default(CREATED)
+  operator      Operator?
+  operatorRef   String?
+  settledAt     DateTime?     @db.Timestamptz(3)
+
+  @@index([walletId, status])
+  @@index([status, createdAt])
+}
+
+/// Mobile Money out, to the member's own number. The money leaves the wallet when it is sent
+/// (CASHOUT_SENT); a refusal puts it back (CASHOUT_RETURNED). One in progress per wallet (SQL).
+model WalletCashOut {
+  id            String        @id @default(uuid()) @db.Uuid
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @db.Timestamptz(3)
+  walletId      String        @db.Uuid
+  wallet        Wallet        @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  amount        Int
+  phoneSnapshot String
+  provider      String
+  providerRef   String?       @unique
+  status        PaymentStatus @default(CREATED)
+  settledAt     DateTime?     @db.Timestamptz(3)
+
+  @@index([walletId, status])
+  @@index([status, createdAt])
+}
+
+enum WalletCheckStatus {
+  OK
+  ALERT
+}
+
+/// The daily wallet check (06:00 Africa/Douala). ALERT pauses cash-outs.
+model WalletCheckRun {
+  id             String            @id @default(uuid()) @db.Uuid
+  createdAt      DateTime          @default(now()) @db.Timestamptz(3)
+  ranAt          DateTime          @db.Timestamptz(3)
+  status         WalletCheckStatus
+  walletsChecked Int
+  /// Totals and the chain problems found (codes and seq), no personal data.
+  problems       Json              @default("{}")
+
+  @@index([ranAt])
+}
