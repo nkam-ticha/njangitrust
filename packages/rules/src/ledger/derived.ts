@@ -2,20 +2,59 @@
 
 import { maxAmountWithinFee, type FeeSchedule } from '../fees';
 import { dueDebtsTotal } from '../holdings/due-debts';
-import { assertNonNegativeFcfa, type Fcfa } from '../money';
+import { assertFcfa, assertNonNegativeFcfa, type Fcfa } from '../money';
 import { assertDate } from '../time';
 import type { BalanceSummary } from './balances';
 
 type Reserved = Pick<BalanceSummary, 'cash' | 'payables' | 'pots' | 'solidarityFund' | 'inFlight'>;
 
+type FundShare = Partial<Pick<BalanceSummary, 'generalFund' | 'receivables'>>;
+
 /**
  * 2.5, R5.6, D18.1: available for loans = cash − all payables − pots − solidarity fund − in-flight
  * disbursements (their in-flight accounts, fees included), floored at zero, so money reserved for
- * members, the solidarity fund or a payout on its way out is never lent.
+ * members, the solidarity fund or a payout on its way out is never lent. D46: when the fund's figures
+ * are given (every caller gives the whole summary), never more than the money PAID into the fund
+ * (fund minus what members still owe it): money not paid is never lent, even if the cash disagrees.
  */
-export function availableForLoans(input: { summary: Reserved }): Fcfa {
-  const { cash, payables, pots, solidarityFund, inFlight } = input.summary;
-  return Math.max(0, cash - payables - pots - solidarityFund - inFlight);
+export function availableForLoans(input: { summary: Reserved & FundShare }): Fcfa {
+  const { cash, payables, pots, solidarityFund, inFlight, generalFund, receivables } =
+    input.summary;
+  const inCash = cash - payables - pots - solidarityFund - inFlight;
+  const paidIn =
+    generalFund !== undefined && receivables !== undefined
+      ? generalFund - Math.max(0, receivables)
+      : inCash;
+  return Math.max(0, Math.min(inCash, paidIn));
+}
+
+/**
+ * D46: the general fund as members see it and as anyone may use it: only money that was PAID into
+ * the fund and is still in the cash. A fine, a winning bid or loan interest is credited to the fund
+ * in the ledger when it is assessed (the member then owes it, receivable); that money is not there
+ * until it is paid, so it is shown apart as `owed` and never counted in `collected`. `collected` is
+ * the smaller of the fund's own figure (fund minus what members owe it) and what the cash holds
+ * beyond the money reserved for members, pots, the solidarity fund and sends in flight, floored at
+ * zero, so it can never claim money that was not paid or is not there.
+ */
+export function generalFundFigures(
+  summary: Reserved & Pick<BalanceSummary, 'generalFund' | 'receivables'>,
+): { collected: Fcfa; owed: Fcfa } {
+  for (const key of [
+    'cash',
+    'payables',
+    'pots',
+    'solidarityFund',
+    'inFlight',
+    'generalFund',
+  ] as const)
+    assertFcfa(summary[key], key);
+  assertFcfa(summary.receivables, 'receivables');
+  // One definition with availableForLoans: what is shown as fund money is exactly what may be used.
+  return {
+    collected: availableForLoans({ summary }),
+    owed: Math.max(0, summary.receivables),
+  };
 }
 
 /**

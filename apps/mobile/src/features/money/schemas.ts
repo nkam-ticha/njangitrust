@@ -89,7 +89,10 @@ export type MyMoneyDto = z.infer<typeof myMoneySchema>['money'];
 export const fundsSchema = z.object({
   funds: z.object({
     cash: int,
+    /** D46: only money paid into the general fund and present in the cash. */
     generalFund: int,
+    /** D46: fines, bids and loans members still owe the general fund (not counted until paid). */
+    generalFundOwed: int.optional().default(0),
     solidarityFund: int,
     payables: int,
     pots: int,

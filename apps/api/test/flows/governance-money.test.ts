@@ -58,8 +58,10 @@ describe('votes that move money in a running cycle', () => {
     let ledger = await expectSoundLedger(groupId);
     const assessed = ledger.find((t) => t.type === 'FINE_ASSESSED' && t.refId === fine.id)!;
     expect(assessed.postings.reduce((sum, p) => sum + p.amount, 0)).toBe(0);
+    // D46: the fine is not paid yet, so it is owed to the fund, not money in it.
     const funds = await api(admin).get(`/v1/groups/${groupId}/funds`);
-    expect(funds.body.funds.generalFund).toBe(1_000);
+    expect(funds.body.funds.generalFund).toBe(0);
+    expect(funds.body.funds.generalFundOwed).toBe(1_000);
 
     const id = await propose(admin, groupId, {
       type: 'FINE_WAIVER',
@@ -79,7 +81,9 @@ describe('votes that move money in a running cycle', () => {
     );
     expect(reversal).toHaveLength(1);
     expect(reversal[0]!.metadata.proposalId).toBe(id);
-    expect((await api(admin).get(`/v1/groups/${groupId}/funds`)).body.funds.generalFund).toBe(0);
+    const waived = (await api(admin).get(`/v1/groups/${groupId}/funds`)).body.funds;
+    expect(waived.generalFund).toBe(0);
+    expect(waived.generalFundOwed).toBe(0);
     // A fine already cancelled cannot be waived again.
     const again = await api(admin).post(`/v1/groups/${groupId}/proposals`, {
       type: 'FINE_WAIVER',

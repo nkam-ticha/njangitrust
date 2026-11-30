@@ -307,8 +307,12 @@ export const moneyAdapter: AgentMoneyPort = {
 
   async funds(ctx) {
     const funds = await readFunds(ctx.userId, groupOf(ctx));
+    // D46: the general fund is the money paid and present; what members still owe it is apart.
     return {
       generalFund: money(funds.generalFund, ctx.lang),
+      ...(funds.generalFundOwed > 0
+        ? { owedByMembersNotYetPaid: money(funds.generalFundOwed, ctx.lang) }
+        : {}),
       solidarityFund: money(funds.solidarityFund, ctx.lang),
       availableForLoans: money(funds.availableForLoans, ctx.lang),
     };

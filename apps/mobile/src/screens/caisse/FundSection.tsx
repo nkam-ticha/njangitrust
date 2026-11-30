@@ -58,6 +58,17 @@ export function FundSection({ group }: { group: MyGroupDto }) {
           {t('caisse.fund.balance')}
         </Txt>
         <AmountText amount={figures.generalFund} size="large" align="left" />
+        {figures.generalFundOwed > 0 ? (
+          <>
+            <Txt variant="secondary" color="textSecondary">
+              {t('caisse.fund.owed')}
+            </Txt>
+            <AmountText amount={figures.generalFundOwed} size="body" align="left" />
+            <Txt variant="secondary" color="textSecondary">
+              {t('caisse.fund.owedHelp')}
+            </Txt>
+          </>
+        ) : null}
         <Txt variant="secondary" color="textSecondary">
           {t('caisse.fund.availableForLoans')}
         </Txt>

@@ -1353,11 +1353,14 @@ export const uiEn: UiCopyShape = {
     },
     fund: {
       title: 'General fund',
-      balance: 'Balance',
+      balance: 'In the fund (money paid)',
       availableForLoans: 'Available for loans',
+      owed: 'Not paid yet',
+      owedHelp:
+        'Fines, bids and loans that members still owe. This money only counts in the fund once it is paid.',
       reserved: 'Reserved for members',
       reservedHelp: 'Money that belongs to members or to the solidarity fund. It is never lent.',
-      sources: 'Fed by fines, loan interest and bids.',
+      sources: 'Fed by fines, loan interest and bids, once they are paid.',
       distribution: 'Shared at the end of the cycle among eligible members.',
       noDistribution: 'No sharing at cycle end: the fund carries on to the next cycle.',
       loansInProgress: 'Loans in progress',

@@ -1,6 +1,7 @@
 import {
   availableForLoans,
   computeBalances,
+  generalFundFigures,
   summarizeBalances,
   type LedgerTransaction,
   type TransactionType,
@@ -94,9 +95,25 @@ export async function readLedgerEntry(userId: string, groupId: string, seq: numb
   });
 }
 
+/**
+ * The group's funds as members read them (allowlist). D46: `generalFund` is only the money paid into
+ * the general fund and still in the cash; fines, bids and loans members still owe it are
+ * `generalFundOwed`, shown apart and never counted as fund money until they are paid.
+ */
 export async function readFunds(userId: string, groupId: string) {
   await authorizeGroup(userId, groupId, 'group.funds.read');
   const chain = await readChain(getPrisma(), groupId);
   const summary = summarizeBalances(computeBalances(chain));
-  return { ...summary, availableForLoans: availableForLoans({ summary }) };
+  const fund = generalFundFigures(summary);
+  return {
+    cash: summary.cash,
+    generalFund: fund.collected,
+    generalFundOwed: fund.owed,
+    solidarityFund: summary.solidarityFund,
+    payables: summary.payables,
+    pots: summary.pots,
+    receivables: summary.receivables,
+    inFlight: summary.inFlight,
+    availableForLoans: availableForLoans({ summary }),
+  };
 }

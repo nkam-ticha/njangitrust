@@ -1392,12 +1392,15 @@ export const uiFr = {
     },
     fund: {
       title: 'Caisse générale',
-      balance: 'Solde',
+      balance: 'Dans la caisse (argent payé)',
       availableForLoans: 'Disponible pour les prêts',
+      owed: 'Pas encore payé',
+      owedHelp:
+        'Amendes, enchères et prêts que des membres doivent encore. Cet argent ne compte dans la caisse qu’une fois payé.',
       reserved: 'Réservé aux membres',
       reservedHelp:
         'Argent qui appartient à des membres ou à la caisse de secours. Il n’est jamais prêté.',
-      sources: 'Alimentée par les amendes, les intérêts des prêts et les enchères.',
+      sources: 'Alimentée par les amendes, les intérêts des prêts et les enchères, une fois payés.',
       distribution: 'Partagée à la fin du cycle entre les membres éligibles.',
       noDistribution: 'Pas de partage en fin de cycle : la caisse continue au cycle suivant.',
       loansInProgress: 'Prêts en cours',
