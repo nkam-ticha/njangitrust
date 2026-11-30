@@ -76,6 +76,8 @@ class RecordedModel implements LlmClient {
 
   private scripted(request: LlmRequest, options: LlmCallOptions): LlmResponse {
     if (request.purpose === 'routing') return { text: '[]', toolCalls: [], finishReason: 'stop' };
+    // The scope judge (D43) is not scripted: scripted mode lets every message reach the script.
+    if (request.purpose === 'scope') return { text: 'ON', toolCalls: [], finishReason: 'stop' };
     if (request.purpose === 'summary') {
       const text = 'Le groupe a parl\u00e9 de la prochaine r\u00e9union.';
       return { text, toolCalls: [], finishReason: 'stop' };

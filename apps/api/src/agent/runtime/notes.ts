@@ -109,3 +109,11 @@ export function tryFirstNote(lang: Lang): string {
     languageRule(lang)
   );
 }
+
+/** Added to a member message that has no njangi, money or app word (guards/scope.ts, D43). */
+export const SCOPE_HINT =
+  '\n(scope check: this message has no njangi, money or app word. If it is friendly talk or follows on from the conversation, answer it normally. If it is a simple everyday fact question, answer in ONE short sentence and offer help with the njangi. Otherwise decline it briefly, as the SCOPE section says, and call no tool.)';
+
+/** Added when the scope judge found a simple everyday fact question (D43). */
+export const FACT_NOTE =
+  '\n(scope check: this is a simple everyday fact question and it IS allowed. Answer it now in ONE short sentence of at most 25 words, with no list and no explanation, then offer help with the njangi. If it needs more than one sentence, decline it as the SCOPE section says. Call no tool.)';

@@ -13,10 +13,18 @@ import { MAX_TOOL_STEPS } from '../guards/rate-limit';
 import { detectLanguage } from '../guards/language';
 import { skippedExplainRule } from '../guards/explain-rule';
 import { ungroundedAmounts, usesVous } from '../guards/grounding';
-import { maskPhonesDeep } from '../guards/phone-guard';
+import { maskForeignPhones, maskPhonesDeep } from '../guards/phone-guard';
+import {
+  firstSentence,
+  hasStrongTopicWord,
+  isShortSmallTalk,
+  looksLikeCode,
+  outOfScopeRequest,
+  scopeHint,
+} from '../guards/scope';
 import { redactForStorage, redactToolArgs } from '../guards/redaction';
 import { StreamGuard } from '../guards/stream-guard';
-import { wrapToolResult } from '../guards/wrap';
+import { wrapMemberText, wrapToolResult } from '../guards/wrap';
 import { clock } from '../../lib/clock';
 import { isLlmError } from '../llm/errors';
 import type { LlmClient, LlmMessage, LlmResponse } from '../llm/types';
@@ -34,6 +42,8 @@ import { toLlmTool, type ToolRegistry } from '../tools/registry';
 import type { AgentCtx } from '../types';
 import { HISTORY_LIMIT, historyMessages, memberMessage, systemMessage } from './messages';
 import {
+  FACT_NOTE,
+  SCOPE_HINT,
   explainRuleNote,
   stepNote,
   tryFirstNote,
@@ -44,6 +54,7 @@ import {
 import { guidePrefetch } from './prefetch';
 import { notPreparedText, reconcileReply } from './reconcile';
 import { routeCategories } from './routing';
+import { judgeMessage, judgeReply } from './scope-judge';
 
 /** Tool calls the runtime runs in one step, at most. */
 const MAX_CALLS_PER_STEP = 5;
@@ -53,6 +64,16 @@ export const SUMMARY_BATCH = 10;
 const MIN_STEP_MS = 3_000;
 /** The rolling summary is an extra model call: only when this much of the budget is left. */
 const MIN_SUMMARY_MS = 10_000;
+/** The scope judge is one short call: it never takes more than this. */
+const JUDGE_MS = 8_000;
+/** A reply of at least this many words that no tool or guide backed is judged for scope (D43). */
+const JUDGE_REPLY_MIN_WORDS = 8;
+/** With no verdict from the judge, a reply of at least this many words must name the njangi. */
+const JUDGE_REPLY_LONG_WORDS = 40;
+/** A simple-fact answer is cut to its first sentence above this many words (D43). */
+const FACT_MAX_WORDS = 40;
+
+type ScopeAction = 'declined' | 'declined_judge' | 'code_removed' | 'reply_off_topic';
 
 /** Time limits of one turn (spec 4.2 limits, plus the 60 s limit of a serverless request). */
 export interface TurnBudget {
@@ -150,6 +171,43 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
   const asked = input.text
     ? memberMessage(input.text, responseLang, input.fromGroup, ctx.numberSlots)
     : null;
+  // D43, from the strongest layer to the softest. (1) A clear request for code, homework or another
+  // task, or to change the assistant's rules, is answered by the server with a fixed sentence and
+  // never reaches the main model. (2) A message with no njangi, money or app word and no small talk
+  // is judged by one short model call (scope-judge.ts); if the judge is out of reach the main model
+  // gets a note to decline it unless it follows on from the conversation.
+  /** Which provider and model answered each call of this turn (the audit records it). */
+  const answeredBy = new Set<string>();
+  /** The member's text as a provider may see it: numbers replaced by markers, PINs masked. */
+  const providerText = (text: string): string =>
+    wrapMemberText(ctx.numberSlots ? ctx.numberSlots.mask(text) : maskForeignPhones(text, []));
+  let scopeBlocked = input.text ? outOfScopeRequest(input.text) !== null : false;
+  let scopeAction: ScopeAction | null = scopeBlocked ? 'declined' : null;
+  /** The judge found a simple fact question: the answer is kept to one short sentence. */
+  let factTurn = false;
+  const scopeHinted = !scopeBlocked && input.text !== null && scopeHint(input.text);
+  if (scopeHinted && input.text && remaining() >= MIN_STEP_MS) {
+    const lastAssistant = [...lines].reverse().find((l) => l.role === 'assistant')?.content ?? null;
+    const verdict = await judgeMessage(
+      deps.llm,
+      deps.model,
+      {
+        text: providerText(input.text),
+        lastAssistant,
+      },
+      AbortSignal.timeout(Math.max(1, Math.min(JUDGE_MS, remaining()))),
+      (name) => answeredBy.add(name),
+    );
+    if (verdict === 'OFF') {
+      scopeBlocked = true;
+      scopeAction = 'declined_judge';
+    } else if (verdict === 'FACT' && asked) {
+      factTurn = true;
+      asked.content += FACT_NOTE;
+    } else if (verdict === null && asked) {
+      asked.content += SCOPE_HINT;
+    }
+  }
   const messages: LlmMessage[] = [
     systemMessage(sessionBlock, summary?.text ?? null, responseLang),
     ...historyMessages(lines, ctx.lang),
@@ -157,12 +215,12 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
   ];
   // A how-to question gets the guide to the app before the first call (runtime/prefetch.ts).
   const guide =
-    input.text && ctx.channel === 'PRIVATE' && deps.registry.get('get_app_guide')
+    input.text && !scopeBlocked && ctx.channel === 'PRIVATE' && deps.registry.get('get_app_guide')
       ? guidePrefetch(input.text, responseLang)
       : null;
   if (guide) messages.push(...guide);
   const categories =
-    deps.toolRouting && asked
+    deps.toolRouting && asked && !scopeBlocked
       ? await routeCategories(deps.llm, deps.model, asked.content ?? '', callSignal())
       : undefined;
   const tools = deps.registry.toolsFor(ctx, categories).map(toLlmTool);
@@ -173,8 +231,10 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
   );
   let reply: string | null = null;
   let privateReply = false;
-  /** Which provider and model answered each call of this turn (the audit records it). */
-  const answeredBy = new Set<string>();
+  if (scopeBlocked) {
+    reply = agentTexts.outOfScope[responseLang];
+    deps.emit.delta({ turnId: ctx.turnId, text: reply });
+  }
   // The claim guard (runtime/reconcile.ts) watches private turns that answer a member's message: a
   // result-event follow-up legitimately says "done", and the group chat never prepares cards.
   const guarded = ctx.channel === 'PRIVATE' && input.text !== null;
@@ -197,7 +257,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     if (invented.length > 0) return ungroundedAmountNote(invented, responseLang);
     if (responseLang === 'fr' && usesVous(text)) return tuNote();
     if (input.text && skippedExplainRule(input.text, runs)) return explainRuleNote(responseLang);
-    return runs.length === 0 && !isGuided && refusesWithoutTrying(text)
+    // A message with no njangi word is declined on purpose (D43): that is not a refusal to try.
+    return runs.length === 0 && !isGuided && !scopeHinted && refusesWithoutTrying(text)
       ? tryFirstNote(responseLang)
       : null;
   };
@@ -272,7 +333,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         ? notPreparedText(runs, responseLang)
         : agentTexts.turnFailed[ctx.lang];
     deps.emit.delta({ turnId: ctx.turnId, text: reply });
-  } else if (reply !== null && guarded) {
+  } else if (reply !== null && guarded && scopeAction === null) {
     // The last check: the words must agree with the tools. The server writes the sentence when not.
     const checked = reconcileReply(reply, runs, responseLang, {
       guided: guided || runs.some((r) => r.name === 'get_app_guide' && r.status === 'OK'),
@@ -283,6 +344,53 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     if (checked.change !== null) deps.emit.delta({ turnId: ctx.turnId, text: checked.streamed });
     reply = checked.text;
   }
+  // D43: whatever the model wrote, code never reaches a member, and an answer that no tool or guide
+  // backed is judged: an answer to an off-topic question (even one that mentions the njangi) is
+  // replaced by the fixed sentence. A short greeting or thanks is not judged.
+  if (reply !== null && scopeAction === null && input.text) {
+    const words = reply.split(/\s+/).filter(Boolean).length;
+    const unbacked =
+      runs.length === 0 &&
+      !guided &&
+      !factTurn &&
+      words >= JUDGE_REPLY_MIN_WORDS &&
+      !isShortSmallTalk(input.text);
+    let action: ScopeAction | null = looksLikeCode(reply) ? 'code_removed' : null;
+    if (action === null && unbacked) {
+      const verdict =
+        remaining() >= MIN_STEP_MS
+          ? await judgeReply(
+              deps.llm,
+              deps.model,
+              { text: providerText(input.text), reply: redactForStorage(reply) },
+              AbortSignal.timeout(Math.max(1, Math.min(JUDGE_MS, remaining()))),
+              (name) => answeredBy.add(name),
+            )
+          : null;
+      // With no verdict, only a long answer that names nothing of the njangi is off topic.
+      if (
+        verdict === 'OFF' ||
+        (verdict === null && words >= JUDGE_REPLY_LONG_WORDS && !hasStrongTopicWord(reply))
+      )
+        action = 'reply_off_topic';
+    }
+    if (action === null && factTurn && words > FACT_MAX_WORDS) {
+      const first = firstSentence(reply);
+      if (first !== null && first.split(/\s+/).filter(Boolean).length <= FACT_MAX_WORDS) {
+        reply = first;
+        if (guard.emitted) deps.emit.delta({ turnId: ctx.turnId, text: '', reset: true });
+        deps.emit.delta({ turnId: ctx.turnId, text: reply });
+      } else {
+        action = 'reply_off_topic';
+      }
+    }
+    if (action) {
+      scopeAction = action;
+      if (guard.emitted) deps.emit.delta({ turnId: ctx.turnId, text: '', reset: true });
+      reply = agentTexts.outOfScope[responseLang];
+      deps.emit.delta({ turnId: ctx.turnId, text: reply });
+    }
+  }
   deps.emit.flush?.(ctx.turnId);
   const finalReply = reply ?? '';
 
@@ -290,7 +398,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
   const confidential = ok.some((o) => o.confidential);
   const switched = ok.find((o) => o.activeGroupId !== undefined);
   const stored = await persist(deps, input, runs, finalReply, confidential);
-  await auditTurn(deps, ctx, runs, stored.tools, confidential, [...answeredBy]);
+  await auditTurn(deps, ctx, runs, stored.tools, confidential, [...answeredBy], scopeAction);
   if (remaining() >= MIN_SUMMARY_MS) {
     await foldSummary(deps, conversation, older, ctx.lang, callSignal());
   }
@@ -367,6 +475,7 @@ async function auditTurn(
   rows: StoredMessage[],
   confidential: boolean,
   answeredBy: string[],
+  scopeAction: ScopeAction | null,
 ): Promise<void> {
   for (const [i, run] of runs.entries()) {
     await deps.audit({
@@ -386,6 +495,7 @@ async function auditTurn(
       model: answeredBy.length > 0 ? answeredBy.join(',') : deps.model,
       channel: ctx.channel,
       toolCalls: runs.length,
+      ...(scopeAction ? { scope: scopeAction } : {}),
     },
   });
 }

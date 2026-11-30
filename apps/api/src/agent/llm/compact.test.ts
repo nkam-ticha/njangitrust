@@ -302,3 +302,56 @@ describe('trimming a wrapped tool result', () => {
     expect(result).toContain('[cut]');
   });
 });
+
+describe('compactRequest: the action a request names is always kept (small tiers)', () => {
+  // The production registry has about 58 tools and the system prompt about 3,100 tokens: with
+  // Groq's 3,500-token budget only a handful of tools fit.
+  const big = (name: string, category: string): LlmToolSpec => tool(name, category, 500);
+  const registry: LlmToolSpec[] = [
+    ...['get_my_overview', 'get_round', 'list_unpaid', 'get_funds', 'get_ledger', 'get_rules'].map(
+      (n) => big(n, 'reading'),
+    ),
+    ...['list_members', 'get_solidarity', 'list_loans', 'list_bids', 'explain_rule'].map((n) =>
+      big(n, 'reading'),
+    ),
+    big('pay', 'payments'),
+    big('pay_debts', 'payments'),
+    big('withdraw', 'payments'),
+    big('top_up_wallet', 'payments'),
+    big('cash_out_wallet', 'payments'),
+    big('get_wallet', 'reading'),
+    big('get_loan_quote', 'loans'),
+    big('request_loan', 'loans'),
+    big('cast_vote', 'governance'),
+    big('list_proposals', 'reading'),
+    big('place_bid', 'loans'),
+    big('propose_rule_change', 'governance'),
+  ];
+  const system: LlmMessage = { role: 'system', content: 'R'.repeat(9_000) };
+  const budget = 3_500;
+
+  it.each([
+    ['Paie ma cotisation', 'pay'],
+    ['Retire tout', 'withdraw'],
+    ['Recharge mon portefeuille de 5000', 'top_up_wallet'],
+    ['Top up my wallet with 5,000', 'top_up_wallet'],
+    ['Cash out 10,000 from my wallet to Mobile Money', 'cash_out_wallet'],
+    ['Combien il y a dans mon portefeuille ?', 'get_wallet'],
+    ['Je veux emprunter 30 000 sur 2 mois', 'get_loan_quote'],
+    ['Vote oui pour la proposition', 'cast_vote'],
+    ['Je mise 4 000 pour le tour 6', 'place_bid'],
+  ])('keeps the tool for %j', (text, expected) => {
+    const compact = compactRequest(
+      {
+        model: 'm',
+        purpose: 'turn',
+        temperature: 0.2,
+        tools: registry,
+        messages: [system, { role: 'user', content: text }],
+      },
+      budget,
+    );
+    expect(compact.tools.map((x) => x.name)).toContain(expected);
+    expect(estimateTokens(compact)).toBeLessThanOrEqual(budget);
+  });
+});

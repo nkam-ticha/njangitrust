@@ -21,6 +21,10 @@ export class ScriptedLlm implements LlmClient {
   readonly bodies: ChatBody[] = [];
   readonly requests: LlmRequest[] = [];
   private calls = 0;
+  /** The scope judge's calls (purpose 'scope') are answered apart: they use no scripted step. */
+  readonly scopeRequests: LlmRequest[] = [];
+  /** What the scope judge answers: a verdict word, a function of the request, or an error. */
+  scopeAnswer: string | LlmError | ((request: LlmRequest) => string | LlmError) = 'ON';
   private readonly steps: ScriptedStep[] | null;
   private readonly fn: ScriptFn | null;
 
@@ -35,6 +39,13 @@ export class ScriptedLlm implements LlmClient {
   }
 
   chat(request: LlmRequest, options: LlmCallOptions = {}): Promise<LlmResponse> {
+    if (request.purpose === 'scope') {
+      this.scopeRequests.push(request);
+      const answer =
+        typeof this.scopeAnswer === 'function' ? this.scopeAnswer(request) : this.scopeAnswer;
+      if (answer instanceof LlmError) return Promise.reject(answer);
+      return Promise.resolve({ text: answer, toolCalls: [], finishReason: 'stop' });
+    }
     this.requests.push(request);
     this.bodies.push(toChatBody(request));
     const index = this.calls;

@@ -1,0 +1,2 @@
+# Prettier run from apps/api ignores the root .prettierignore: keep the reviewed system prompt as written.
+src/agent/prompts/system.md

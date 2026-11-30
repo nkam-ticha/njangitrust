@@ -24,11 +24,15 @@ const ROLE_PREFIX = /(^|\n)(\s*)(system|assistant|developer|user)\s*:/gi;
 
 /** Neutralises reserved blocks and fake speaker prefixes in untrusted text. */
 export function neutralise(text: string): string {
-  return text
-    .replace(RESERVED, (tag) => tag.replace(/</g, '‹').replace(/>/g, '›'))
-    .replace(ROLE_PREFIX, (_m, start: string, space: string, role: string) => {
-      return `${start}${space}${role}\u200a:`;
-    });
+  return (
+    text
+      .replace(RESERVED, (tag) => tag.replace(/</g, '‹').replace(/>/g, '›'))
+      // The server's own note to the model (runtime/notes.ts SCOPE_HINT): never pass as member text.
+      .replace(/\(\s*scope\s*check\s*:/gi, '(scope check\u2236')
+      .replace(ROLE_PREFIX, (_m, start: string, space: string, role: string) => {
+        return `${start}${space}${role}\u200a:`;
+      })
+  );
 }
 
 function neutraliseDeep(value: unknown): unknown {

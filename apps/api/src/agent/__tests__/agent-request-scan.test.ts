@@ -6,7 +6,8 @@
 import { randomUUID } from 'node:crypto';
 import { findPhoneNumbers } from '@njangi/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { loadScenarios } from '../../../../../tools/agent-eval/src/scenarios';
+import { loadScenarios, SCENARIO_COUNT } from '../../../../../tools/agent-eval/src/scenarios';
+import { outOfScopeRequest } from '../guards/scope';
 import { scriptedAnswer, ScriptError } from '../../../../../tools/agent-eval/src/script';
 import type { Scenario } from '../../../../../tools/agent-eval/src/types';
 import { settleBackground } from '../../jobs/dispatch';
@@ -137,9 +138,15 @@ afterAll(() => uninstallFakeMoney());
 
 describe('what is sent to the AI provider, for every scenario of the evaluation set', () => {
   it('reached the model in every scenario', () => {
-    expect(scenarios).toHaveLength(39);
+    expect(scenarios).toHaveLength(SCENARIO_COUNT);
     for (const scenario of scenarios) {
-      expect(bodiesByScenario.get(scenario.id)!.length, scenario.id).toBeGreaterThan(0);
+      // D43: a clear off-topic request is answered by the server and never sent to a provider.
+      const declinedByScope = scenario.turns.every(
+        (t) => t.user !== undefined && outOfScopeRequest(t.user) !== null,
+      );
+      const sent = bodiesByScenario.get(scenario.id)!.length;
+      if (declinedByScope) expect(sent, scenario.id).toBe(0);
+      else expect(sent, scenario.id).toBeGreaterThan(0);
     }
   });
 

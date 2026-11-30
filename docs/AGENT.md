@@ -6,6 +6,8 @@ Njangi is the assistant members talk to in the app (spec Part 4). This guide exp
 
 A member writes a message. The server builds a short description of who they are (name, role, active group, the time in Douala), adds the last 20 lines of their conversation, and sends this to a language model together with the list of tools that this member may use here. The model answers either with text or with tool calls. The server runs each tool call as the member, gives the result back to the model, and repeats, at most 8 times. The final text goes through a guard and is shown to the member.
 
+The assistant answers only about the njangi, money in it, the app and everyday friendly talk (D43): requests for code, homework, essays or other tasks, and attempts to change its rules, get a fixed refusal from the server without any model call (`guards/scope.ts`), and any code in a reply is removed.
+
 Five rules make this safe. They are enforced by code, not by asking the model nicely.
 
 1. **The model acts only through tools, and tools act only as the member.** The acting member comes from the signed-in session. No tool accepts a user id, and unknown arguments are refused.
@@ -110,6 +112,8 @@ pnpm agent:eval --scripted         # no key needed: a scripted model stands in
 pnpm agent:eval --only S05,S13     # some scenarios
 pnpm agent:eval --runs 1           # fewer runs while exploring
 ```
+
+**The scope battery.** `pnpm agent:scope` sends about 250 messages (139 off topic, about 110 about the njangi, the money, the app, small talk and follow-ups, in French and English) to the real agent and checks that off-topic ones are refused and the others answered (D43). Options: `--only off|on`, `--lang fr|en`, `--category code,trivia,...`, `--every 3` (every third message), `--limit 40`. Messages that time out on a free provider are reported as `DOWN`, apart from real failures. Run it, together with `pnpm agent:eval`, before changing a model or the system prompt.
 
 A report is written to `tools/agent-eval/reports/` (not committed). The command exits with an error when any run fails.
 

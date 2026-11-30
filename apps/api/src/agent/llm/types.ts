@@ -34,7 +34,7 @@ export interface LlmToolSpec {
   category?: string;
 }
 
-export type LlmPurpose = 'turn' | 'summary' | 'routing';
+export type LlmPurpose = 'turn' | 'summary' | 'routing' | 'scope';
 
 export interface LlmRequest {
   model: string;

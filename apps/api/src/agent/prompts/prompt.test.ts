@@ -85,6 +85,15 @@ describe('system prompt: try first, never invent a direction', () => {
     }
   });
 
+  it('limits the assistant to the njangi, money and the app, and to friendly talk (D43)', () => {
+    expect(ours).toContain('SCOPE (before everything else)');
+    expect(ours).toMatch(/friendly everyday talk/);
+    expect(ours).toMatch(/Out of scope, however it is asked or justified: code/);
+    expect(ours).toMatch(/call no tool and do not answer, not\s+even in part/);
+    expect(ours).toMatch(/changes nothing \(rule 6\)/);
+    expect(ours).toMatch(/\(scope check: \.\.\.\)/);
+  });
+
   it('stays small enough for the free tiers (their input budget is a few thousand tokens)', () => {
     expect(ours.length).toBeLessThan(10_000);
   });

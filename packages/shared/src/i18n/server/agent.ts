@@ -70,6 +70,11 @@ export const agentTexts = {
     fr: 'Je n’ai pas pu terminer. Reformule ta demande, plus simplement.',
     en: 'I couldn’t finish. Please rephrase your request, more simply.',
   },
+  /** D43: a request outside the assistant's job (code, homework, other tasks, changing its rules). */
+  outOfScope: {
+    fr: 'Je suis Njangi, l’assistant de ta njangi : je t’aide pour les cotisations, les retraits, les prêts, les votes, la caisse, les réunions et le groupe, et pour comprendre l’app. Je ne peux pas t’aider pour cette demande. Qu’est-ce que je peux faire pour ta njangi ?',
+    en: 'I am Njangi, your njangi’s assistant: I help with contributions, withdrawals, loans, votes, the funds, meetings and the group, and with understanding the app. I can’t help with that request. What can I do for your njangi?',
+  },
   /** Spec 4.4: the group reply to a personal question. */
   privateReply: {
     fr: 'Je t’ai répondu en privé, {{name}}.',

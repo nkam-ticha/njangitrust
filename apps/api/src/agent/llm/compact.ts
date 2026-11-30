@@ -29,7 +29,7 @@ export function estimateTokens(request: Pick<LlmRequest, 'messages' | 'tools'>):
 /** Words that say what a message is about, French and English. `reading` is always kept. */
 const TOPICS: Record<string, RegExp> = {
   payments:
-    /\b(pay\w*|paie\w*|cotis\w*|contribut\w*|retir\w*|withdraw\w*|vers\w*|mobile money|momo|mtn|orange|dû|dus|doit|dois|owe\w*|dues?|montant|amount|solde|balance|rembours\w*|receiv\w*|re[cç]u)\b/i,
+    /\b(pay\w*|paie\w*|cotis\w*|contribut\w*|retir\w*|withdraw\w*|portefeuille\w*|wallet\w*|recharg\w*|top[- ]?ups?|cash[- ]?outs?|d[ée]p[oô]t\w*|deposit\w*|vers\w*|mobile money|momo|mtn|orange|dû|dus|doit|dois|owe\w*|dues?|montant|amount|solde|balance|rembours\w*|receiv\w*|re[cç]u)\b/i,
   loans:
     /\b(pr[eê]t\w*|loan\w*|emprunt\w*|borrow\w*|rembours\w*|repay\w*|ench[eè]re\w*|bid\w*|bidding|int[eé]r[eê]t\w*|interest)\b/i,
   governance:
@@ -76,6 +76,31 @@ function topicScores(text: string): Map<string, number> {
 }
 
 /**
+ * The action a short request names, whatever the topic scores say. A provider with a small budget
+ * (the system prompt alone uses most of it) can keep only a handful of tools: without this, reading
+ * tools win and "Paie ma cotisation", "Retire tout" or "Recharge mon portefeuille" would reach the
+ * model with no tool that can do it, and it would truthfully say it has none.
+ */
+const INTENT_TOOLS: readonly (readonly [RegExp, readonly string[]])[] = [
+  [/\b(pay\w*|paie\w*|cotis\w*|contribut\w*)\b/i, ['pay', 'pay_debts']],
+  [/\b(retir\w*|withdraw\w*)\b/i, ['withdraw']],
+  [/\b(recharg\w*|top[- ]?ups?|d[ée]p[oô]t\w*|deposit\w*)\b/i, ['top_up_wallet']],
+  [/\b(cash[- ]?outs?|vers (?:mon )?(?:mobile money|momo|mtn|orange))\b/i, ['cash_out_wallet']],
+  [/\b(portefeuille\w*|wallet\w*)\b/i, ['get_wallet']],
+  [/\b(emprunt\w*|pr[eê]t\w*|borrow\w*|loan\w*)\b/i, ['get_loan_quote', 'request_loan']],
+  [/\b(vot\w*)\b/i, ['cast_vote', 'list_proposals']],
+  [/\b(mise\w*|ench[eè]re\w*|bid\w*)\b/i, ['place_bid']],
+];
+
+function intentTools(text: string): Set<string> {
+  const names = new Set<string>();
+  for (const [pattern, tools] of INTENT_TOOLS) {
+    if (pattern.test(text)) for (const name of tools) names.add(name);
+  }
+  return names;
+}
+
+/**
  * The tools that fit in `budgetTokens`, most useful first: those already used in this turn, the
  * reading tools, then the tools of the categories the message is about (the category with most
  * matching words first). A tool that no longer fits is left out; a smaller one after it may still fit.
@@ -100,8 +125,10 @@ function pickTools(
       : asked;
   const scores = directScores.size > 0 ? directScores : topicScores(recentContext);
   const used = usedToolNames(messages.slice(Math.max(0, at)));
+  const wanted = intentTools(typeof asked === 'string' ? asked : '');
   const rank = (tool: LlmToolSpec): number => {
     if (used.has(tool.name)) return 0;
+    if (wanted.has(tool.name)) return 0.5;
     if (tool.category === undefined) return 1;
     if (tool.category === 'reading') return 2;
     if (tool.name === 'summarize_unread' || tool.name === 'search_chat') return 2.5;

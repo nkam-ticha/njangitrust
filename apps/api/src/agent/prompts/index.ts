@@ -5,9 +5,9 @@ import { createHash } from 'node:crypto';
 import { SYSTEM_PROMPT_TEXT } from './system-text';
 
 /** Recorded on every turn (audit `agent.turn` and the turn trace). */
-export const PROMPT_VERSION = '2026-11-27.1';
+export const PROMPT_VERSION = '2026-11-28.1';
 /** SHA-256 of system.md (LF line endings) for PROMPT_VERSION. */
-export const PROMPT_SHA256 = '57d616e2c12ca30ca7b0e3a3fd01de9aaca3dffd0114d93f0c0400186f7135b8';
+export const PROMPT_SHA256 = 'cb6e4c87c00c53f8d670ec66358c17c28e86111de750be622cf1df86883e9b32';
 
 /** The prompt text (LF line endings). No file is read at run time: see system-text.ts. */
 export function systemPrompt(): string {
