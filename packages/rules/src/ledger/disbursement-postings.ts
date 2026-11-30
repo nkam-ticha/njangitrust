@@ -31,6 +31,8 @@ export type DisbursementSentMetadata = {
   amount: Fcfa;
   feeEstimated: Fcfa;
   interest: Fcfa;
+  /** A send confirmed late: the part taken from the member's receivable instead of the source. */
+  lateDebt?: Fcfa;
 };
 
 /** R4.3, R4.4: metadata of a completion (WITHDRAWAL_COMPLETED, LOAN_DISBURSED, SOLIDARITY_DISBURSED). */
@@ -117,6 +119,49 @@ export function solidaritySentPostings(input: {
       interest: 0,
     },
   };
+}
+
+/**
+ * A disbursement the provider reported FAILED (returned) and later SUCCESSFUL (owner decision,
+ * 29 Nov): its send is booked again under a second in-flight account. Exactly the ordinary send,
+ * except that a part the source no longer holds (`debt`, from lateSuccessRetake) is taken from the
+ * member's receivable instead of the source, so no balance goes below zero: the member owes it to
+ * the group. `metadata.lateDebt` records it so anyone can recompute the postings. A loan is booked
+ * as its own send and owes nothing extra.
+ */
+export function lateSentPostings(input: {
+  operationId: string;
+  membershipId: string;
+  purpose: DisbursementPurpose;
+  /** What reached the recipient (the principal of a loan). */
+  amount: Fcfa;
+  feeEstimated: Fcfa;
+  /** A loan's interest. */
+  interest?: Fcfa;
+  debt: Fcfa;
+}): Sent {
+  assertNonNegativeFcfa(input.debt, 'debt');
+  const base =
+    input.purpose === 'WITHDRAWAL'
+      ? withdrawalSentPostings(input)
+      : input.purpose === 'LOAN'
+        ? loanSentPostings({ ...input, principal: input.amount, interest: input.interest ?? 0 })
+        : solidaritySentPostings({
+            operationId: input.operationId,
+            amount: input.amount + input.feeEstimated,
+            feeEstimated: input.feeEstimated,
+          });
+  if (input.debt === 0) return base;
+  if (input.purpose === 'LOAN') throw new RangeError('a loan owes nothing extra');
+  const sourcePrefix = input.purpose === 'WITHDRAWAL' ? 'payable:member:' : SOLIDARITY_FUND;
+  const source = base.postings.find((p) => p.account.startsWith(sourcePrefix));
+  if (!source || input.debt > source.amount)
+    throw new RangeError('the debt cannot be above what the send takes from its source');
+  const postings: Posting[] = [];
+  for (const p of base.postings)
+    post(postings, p.account, p === source ? p.amount - input.debt : p.amount);
+  post(postings, receivableAccount(input.membershipId), input.debt);
+  return { postings, metadata: { ...base.metadata, lateDebt: input.debt } };
 }
 
 /**

@@ -1,11 +1,12 @@
 // Ledger invariants 1–5 (2.5), checked transaction by transaction so every problem carries the
 // exact seq where it first appears.
 
-import { parseAccount } from './accounts';
+import { CASH_PROVIDER, parseAccount } from './accounts';
 import { tryApplyPostings, type Balances } from './balances';
 import { createBidTracker } from './bid-checks';
 import { createCorrectionTracker } from './correction-checks';
 import { inspectChain, sortPostings } from './hash-chain';
+import { isLateSuccessEntry } from './late-success';
 import { createInFlightTracker, DISBURSEMENT_TYPES } from './inflight-checks';
 import { reservedLentProblem } from './lending-checks';
 import { createPotTracker } from './pot-checks';
@@ -101,6 +102,8 @@ export function checkLedger(
   const bySeq = new Map<number, LedgerTransaction>();
   const reversed = new Set<number>();
   const negative = new Set<string>();
+  /** LOW-1: the lowest cash a late success left (below zero), or null. */
+  let lateCashFloor: number | null = null;
   const pots = createPotTracker();
   const history = createSolidarityHistory();
   const corrections = createCorrectionTracker(pots, history);
@@ -144,11 +147,28 @@ export function checkLedger(
           'the balances would leave the safe integer range (2^53): the transaction is skipped',
       });
     const nowNegative = negativeAccounts(balances);
+    // M1: the late completion of a send the provider really made may take the cash below zero:
+    // it is booked and shown (coverage), never refused. LOW-1: it leaves a floor, and an ordinary
+    // entry that takes the cash lower still is a problem.
+    const late = entryIssues.length === 0 && isLateSuccessEntry(tx);
+    const cash = nowNegative.find((n) => n.account === CASH_PROVIDER)?.value;
     for (const { account, value } of nowNegative) {
-      if (!negative.has(account)) {
+      if (account === CASH_PROVIDER && lateCashFloor !== null) {
+        if (late) lateCashFloor = Math.min(lateCashFloor, value);
+        else if (value < lateCashFloor)
+          problems.push({
+            seq,
+            code: 'NEGATIVE_BALANCE',
+            detail: `${account} is ${value}, below the ${lateCashFloor} a late success left`,
+          });
+        continue;
+      }
+      if (!negative.has(account) && !(late && account === CASH_PROVIDER)) {
         problems.push({ seq, code: 'NEGATIVE_BALANCE', detail: `${account} is ${value}` });
       }
     }
+    if (cash === undefined) lateCashFloor = null;
+    else if (late && lateCashFloor === null) lateCashFloor = cash;
     negative.clear();
     for (const { account } of nowNegative) negative.add(account);
   });

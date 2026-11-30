@@ -13,6 +13,7 @@ import {
   type DisbursementPurpose,
 } from './disbursement-postings';
 import { sortPostings } from './hash-chain';
+import { LATE_SUFFIX, lateOperationId } from './late-success';
 import type { LedgerTransaction, Posting } from './types';
 import type { LedgerProblem } from './validation';
 
@@ -33,6 +34,12 @@ export const DISBURSEMENT_TYPES: readonly string[] = [...IN_FLIGHT_TYPES, 'DISBU
 
 interface Operation {
   sentSeq: number;
+  /** The disbursement the entry names (refId); a late send names the one it records again. */
+  refId: string | null;
+  /** M1: opened as the late send of another operation (`<refId>-late`). */
+  late: boolean;
+  /** M1: closed by DISBURSEMENT_RETURNED, the only state a late send may follow. */
+  returned: boolean;
   purpose: DisbursementPurpose;
   membershipId: string | null;
   feeEstimated: number;
@@ -58,6 +65,39 @@ function negates(a: readonly Posting[], b: readonly Posting[]): boolean {
   const negated = a.map((p) => key({ account: p.account, amount: 0 - p.amount })).sort();
   const other = b.map(key).sort();
   return negated.length === other.length && negated.every((k, i) => k === other[i]);
+}
+
+/**
+ * M1 (third audit): what a send must show to be the late send of a returned one. Nothing is taken
+ * on its word: the base operation `refId` must exist, be closed by a return, belong to the same
+ * member and carry the same purpose, amount, fee and interest; the account is `<refId>-late` and the
+ * marker `lateSuccessOf` is the refId; and there is one late send per disbursement.
+ */
+function lateSendIssue(
+  tx: LedgerTransaction,
+  id: string,
+  operations: ReadonlyMap<string, Operation>,
+): string | null {
+  const m = tx.metadata as Record<string, unknown>;
+  const claimsLate = id.endsWith(LATE_SUFFIX) || 'lateSuccessOf' in m || 'lateDebt' in m;
+  if (!claimsLate) return null;
+  if (typeof tx.refId !== 'string' || tx.refId === '')
+    return 'a late send names the disbursement it records again (refId)';
+  if (id !== lateOperationId(tx.refId) || m.lateSuccessOf !== tx.refId)
+    return `a late send is in-flight account ${tx.refId}-late and says lateSuccessOf = ${tx.refId}`;
+  const base = operations.get(tx.refId);
+  if (!base || !base.returned || base.late)
+    return `a late send follows a send of ${tx.refId} that was returned`;
+  if (base.membershipId !== tx.membershipId) return 'a late send names the base send’s member';
+  const b = base.metadata as Record<string, unknown>;
+  if (
+    b.purpose !== m.purpose ||
+    b.amount !== m.amount ||
+    b.feeEstimated !== m.feeEstimated ||
+    b.interest !== m.interest
+  )
+    return 'a late send has the purpose, amount, fee and interest of the base send';
+  return null;
 }
 
 /** Tracks every in-flight account; call `check` for each valid transaction. */
@@ -127,8 +167,13 @@ export function createInFlightTracker() {
       const op = operations.get(id);
       if (tx.type === 'DISBURSEMENT_SENT') {
         if (op) return issue(`${account} was already used at seq ${op.sentSeq}`);
+        const lateIssue = lateSendIssue(tx, id, operations);
+        if (lateIssue) return issue(lateIssue);
         operations.set(id, {
           sentSeq: seq,
+          refId: tx.refId,
+          late: id.endsWith(LATE_SUFFIX),
+          returned: false,
           purpose: tx.metadata.purpose as DisbursementPurpose,
           membershipId: tx.membershipId,
           feeEstimated: tx.metadata.feeEstimated as number,
@@ -145,11 +190,14 @@ export function createInFlightTracker() {
       if (op.closedAt !== null) return issue(`${account} was already closed at seq ${op.closedAt}`);
       if (tx.membershipId !== op.membershipId)
         return issue(`${tx.type} must name the send's member`);
+      if (tx.type !== 'DISBURSEMENT_RETURNED' && op.late && tx.refId !== op.refId)
+        return issue('the completion of a late send names the disbursement it records again');
       if (tx.type === 'DISBURSEMENT_RETURNED') {
         if (bySentSeq.get(tx.metadata.sentSeq as number) !== id)
           return issue('metadata.sentSeq must be the seq of the send');
         if (!negates(op.postings, tx.postings))
           return issue(`the return is not the exact negation of seq ${op.sentSeq}`);
+        op.returned = true;
       } else {
         if (tx.type !== completionType(op.purpose))
           return issue(`a ${op.purpose} disbursement completes with ${completionType(op.purpose)}`);

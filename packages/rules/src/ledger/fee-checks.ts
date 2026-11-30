@@ -5,9 +5,8 @@ import { collectionFeeShares, type PaymentPartKind } from '../fees';
 import { parseAccount, type AccountKind } from './accounts';
 import {
   disbursementCompletedPostings,
-  loanSentPostings,
-  solidaritySentPostings,
-  withdrawalSentPostings,
+  lateSentPostings,
+  type DisbursementPurpose,
 } from './disbursement-postings';
 import type { PaymentPartRecord } from './fee-postings';
 import { sortPostings } from './hash-chain';
@@ -108,18 +107,23 @@ function sentIssue(entry: LedgerEntry): string | null {
   const operationId = parseAccount(inFlight.account)!.id!;
   const membershipId = entry.membershipId ?? '';
   const fee = m.feeEstimated;
-  const expected =
-    m.purpose === 'WITHDRAWAL'
-      ? withdrawalSentPostings({ operationId, membershipId, amount: m.amount, feeEstimated: fee })
-      : m.purpose === 'LOAN'
-        ? loanSentPostings({
-            operationId,
-            membershipId,
-            principal: m.amount,
-            interest: m.interest,
-            feeEstimated: fee,
-          })
-        : solidaritySentPostings({ operationId, amount: m.amount + fee, feeEstimated: fee });
+  const lateDebt = m.lateDebt === undefined ? 0 : m.lateDebt;
+  if (!whole(lateDebt) || ('lateDebt' in m && lateDebt === 0))
+    return 'lateDebt is a whole amount above zero';
+  let expected;
+  try {
+    expected = lateSentPostings({
+      purpose: m.purpose as DisbursementPurpose,
+      operationId,
+      membershipId,
+      amount: m.amount,
+      feeEstimated: fee,
+      interest: m.interest,
+      debt: lateDebt,
+    });
+  } catch {
+    return 'the postings do not follow the recorded purpose, amount and fee';
+  }
   return same(expected.postings, entry.postings)
     ? null
     : 'the postings do not follow the recorded purpose, amount and fee';

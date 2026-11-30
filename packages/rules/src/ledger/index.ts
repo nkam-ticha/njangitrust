@@ -12,6 +12,7 @@ export * from './export-format';
 export * from './fee-postings';
 export * from './hash-chain';
 export * from './invariants';
+export * from './late-success';
 export * from './postings';
 export * from './reconciliation';
 export * from './types';

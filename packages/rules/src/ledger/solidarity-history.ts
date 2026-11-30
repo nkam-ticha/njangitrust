@@ -81,6 +81,8 @@ type Observed = {
 interface SolidaritySend {
   sentSeq: number;
   amount: Fcfa;
+  /** A send confirmed late took this much from the recipient's receivable instead of the fund. */
+  lateDebt: Fcfa;
   completedSeq: number | null;
 }
 
@@ -105,7 +107,15 @@ export function createSolidarityHistory() {
     observe(tx: Observed): void {
       if (tx.type === 'DISBURSEMENT_SENT' && tx.metadata.purpose === 'SOLIDARITY') {
         const id = inFlightId(tx.postings);
-        const send = { sentSeq: tx.seq, amount: fundLine(tx.postings), completedSeq: null };
+        const lateDebt = Number.isSafeInteger(tx.metadata.lateDebt)
+          ? (tx.metadata.lateDebt as number)
+          : 0;
+        const send = {
+          sentSeq: tx.seq,
+          amount: fundLine(tx.postings),
+          lateDebt,
+          completedSeq: null,
+        };
         if (id !== undefined && !sends.has(id)) {
           sends.set(id, send);
           sendBySeq.set(tx.seq, send);
@@ -113,11 +123,16 @@ export function createSolidarityHistory() {
       }
       if (tx.type === 'SOLIDARITY_DISBURSED' && tx.membershipId) {
         const line = tx.postings.find((p) => parseAccount(p.account)?.kind === 'IN_FLIGHT');
+        // A payout confirmed late counts only for what the fund lost (L4): the rest is the
+        // recipient's own debt already.
+        const lost = line
+          ? line.amount - (sends.get(inFlightId(tx.postings) ?? '')?.lateDebt ?? 0)
+          : 0;
         if (line && line.amount > 0)
           payouts.push({
             seq: tx.seq,
             recipient: tx.membershipId,
-            amount: line.amount,
+            amount: lost,
             clawed: 0,
             refunded: false,
           });

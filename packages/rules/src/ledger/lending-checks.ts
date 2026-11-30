@@ -8,6 +8,7 @@
 import { parseAccount } from './accounts';
 import { summarizeBalances } from './balances';
 import { availableForLoans } from './derived';
+import { isLateSuccessEntry } from './late-success';
 import type { LedgerTransaction } from './types';
 import type { LedgerProblem } from './validation';
 
@@ -23,6 +24,8 @@ export function reservedLentProblem(
   /** Raw balances before this transaction. */
   balances: ReadonlyMap<string, number>,
 ): LedgerProblem | null {
+  // M1: a send confirmed late records what the provider did: it is exempt like a completion.
+  if (isLateSuccessEntry(tx)) return null;
   let what: string;
   let amount: number;
   if (tx.type === 'DISBURSEMENT_SENT' && tx.metadata.purpose === 'LOAN') {
