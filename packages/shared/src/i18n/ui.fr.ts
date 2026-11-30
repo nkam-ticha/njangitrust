@@ -375,7 +375,7 @@ export const uiFr = {
     },
     paymentNumber: {
       title: 'Ton numéro de paiement',
-      body: 'Tu paies et reçois l’argent sur ce numéro Mobile Money.',
+      body: 'Tu recharges et retires ton portefeuille avec ce numéro Mobile Money.',
       sameAsLogin: 'Utiliser mon numéro de téléphone',
       other: 'Utiliser un autre numéro',
       label: 'Numéro de paiement',
@@ -845,10 +845,11 @@ export const uiFr = {
     },
     results: {
       paymentSuccess: 'Paiement de {{amount}} : réussi, réf. {{ref}}.',
-      paymentFailed: 'Paiement de {{amount}} : refusé par {{operator}}.',
+      paymentFailed:
+        'Paiement de {{amount}} : non effectué. Rien n’a été pris sur ton portefeuille.',
       paymentExpired:
-        'Paiement de {{amount}} : pas de réponse de {{operator}}. Je te préviens s’il arrive dans les 24 h.',
-      withdrawalSuccess: 'Retrait de {{amount}} : envoyé sur ton numéro {{number}}, réf. {{ref}}.',
+        'Paiement de {{amount}} : pas de réponse. Vérifie ton portefeuille avant de réessayer.',
+      withdrawalSuccess: 'Retrait de {{amount}} : ajouté à ton portefeuille, réf. {{ref}}.',
       withdrawalFailed: 'Retrait de {{amount}} : non effectué. Ton argent reste disponible.',
       withdrawalRefunded: 'Le retrait de {{amount}} a été annulé par l’opérateur du groupe.',
       voteRecorded: 'Vote « {{choice}} » enregistré : {{title}}.',
@@ -856,7 +857,7 @@ export const uiFr = {
       proposalCreated: 'Proposition publiée : {{title}}. Vote ouvert jusqu’au {{date}}.',
       loanRequested: 'Demande de prêt de {{amount}} envoyée à l’admin.',
       loanRequestedVote: 'Demande de prêt de {{amount}} soumise au vote des membres.',
-      loanDisbursed: 'Prêt de {{amount}} envoyé sur ton numéro {{number}}, réf. {{ref}}.',
+      loanDisbursed: 'Prêt de {{amount}} ajouté à ton portefeuille, réf. {{ref}}.',
       bidPlaced:
         'Enchère de {{amount}} enregistrée pour le tour {{round}}. Elle reste secrète jusqu’à la clôture.',
       numberChanged: 'Numéro de paiement changé. Retraits possibles à partir du {{date}}.',
@@ -948,10 +949,10 @@ export const uiFr = {
       message: 'Message',
     },
     notes: {
-      operatorRequest: 'Tu recevras une demande {{operator}} sur {{number}}.',
+      operatorRequest: 'Le montant sera pris sur ton portefeuille.',
       exactAmount: 'Tu seras débité exactement de ce montant, sans frais en plus.',
       oldestFirst: 'Le tour le plus ancien est proposé en premier. Touche Modifier pour choisir.',
-      withdrawalTo: 'Envoi sur ton numéro {{operator}} {{number}}.',
+      withdrawalTo: 'Versé dans ton portefeuille.',
       holdUntil: 'Retraits bloqués jusqu’au {{date}}.',
       feeBorne: 'Les frais sont payés par celui qui reçoit l’argent.',
       voteFinal: 'Un vote ne peut pas être changé.',
@@ -971,10 +972,10 @@ export const uiFr = {
         'Si le vote passe, le règlement suit la règle de départ en cours de cycle.',
     },
     processing: {
-      payment: 'En attente de ta validation {{operator}}…',
+      payment: 'Paiement en cours…',
       paymentHelp:
-        'Valide la demande sur ton téléphone avec ton code {{operator}}. Tu peux quitter cet écran : je te préviens dès que c’est confirmé.',
-      withdrawal: 'Envoi vers ton numéro {{number}}…',
+        'Le montant est pris sur ton portefeuille. Tu peux quitter cet écran : je te préviens dès que c’est confirmé.',
+      withdrawal: 'Versement dans ton portefeuille…',
       generic: 'En cours…',
       stillWaiting: 'Toujours en attente de {{operator}}. Ne relance pas le paiement.',
     },
@@ -992,8 +993,8 @@ export const uiFr = {
     },
     failed: {
       insufficientBalance: {
-        title: 'Paiement refusé par {{operator}}',
-        body: 'Vérifie ton solde, puis réessaie.',
+        title: 'Solde insuffisant',
+        body: 'Ton portefeuille ne contient pas assez. Recharge-le, puis réessaie.',
       },
       declined: {
         title: 'Paiement non validé',
@@ -1358,7 +1359,7 @@ export const uiFr = {
       upcomingRow: 'Tour {{round}} : {{name}}',
       roundPicker: 'Choisir un tour',
       youPayHelp:
-        'Njangi prépare la carte avec le montant exact et les frais. Tu confirmes avant tout paiement.',
+        'Le montant exact est pris sur ton portefeuille. Tu confirmes avant tout paiement.',
     },
     previous: {
       roundChip: 'Tour {{round}}',
@@ -1683,7 +1684,7 @@ export const uiFr = {
 
   withdraw: {
     title: 'Ton versement du tour {{round}}',
-    titleGeneric: 'Retirer ton argent',
+    titleGeneric: 'Retirer vers ton portefeuille',
     reviewTitle: 'Vérifie et confirme',
     available: 'Disponible',
     availableA11y: 'Disponible : {{words}}',
@@ -2112,9 +2113,67 @@ export const uiFr = {
 
   // Moi tab and settings (spec 1.4, R13, Part 7)
 
+  // Le portefeuille personnel du membre (D44): recharge, retrait vers Mobile Money, historique.
+  wallet: {
+    title: 'Mon portefeuille',
+    balanceLabel: 'Solde disponible',
+    topUp: 'Recharger',
+    cashOut: 'Retirer vers Mobile Money',
+    pendingTopUps: 'Recharge en cours : {{amount}}',
+    pendingCashOuts: 'Retrait en cours : {{amount}}',
+    numberLine: 'Ton numéro de paiement : {{operator}} {{number}}',
+    noNumber: 'Ajoute ton numéro de paiement dans Moi pour recharger et retirer.',
+    block: {
+      holdActive:
+        'Retraits vers Mobile Money en attente jusqu’au {{date}}, après ton changement de numéro.',
+      checkAlert:
+        'Retraits en pause : la vérification du jour a trouvé un écart. Ils reprennent dès la correction.',
+      inProgress: 'Un retrait est déjà en cours. Attends sa fin pour en lancer un autre.',
+      balanceTooLow: 'Il faut au moins {{amount}} dans ton portefeuille pour retirer.',
+    },
+    history: 'Historique',
+    loadMore: 'Voir plus',
+    loadingMore: 'Chargement…',
+    emptyTitle: 'Aucune opération',
+    emptyBody: 'Recharge ton portefeuille pour payer tes cotisations.',
+    entryA11y: '{{date}} : {{details}}, {{amount}}',
+    topUpSheet: {
+      title: 'Recharger ton portefeuille',
+      reviewTitle: 'Vérifie et confirme',
+      amountLabel: 'Montant à recharger',
+      limit: '{{amount}} maximum par opération',
+      from: 'Depuis ton numéro {{operator}} {{number}}',
+      prepare: 'Continuer',
+    },
+    cashOutSheet: {
+      title: 'Retirer vers Mobile Money',
+      reviewTitle: 'Vérifie et confirme',
+      amountLabel: 'Montant à retirer',
+      all: 'Tout',
+      to: 'Vers ton numéro {{operator}} {{number}}',
+      max: 'Tu peux retirer au plus {{amount}}.',
+      prepare: 'Continuer',
+    },
+    pay: {
+      balance: 'Solde du portefeuille : {{amount}}',
+      short: 'Il manque {{amount}} dans ton portefeuille pour payer.',
+      topUp: 'Recharger {{amount}}',
+    },
+    withdrawNote:
+      'Cet argent arrive dans ton portefeuille. Tu pourras ensuite le retirer vers Mobile Money.',
+    card: {
+      topUpDone: 'Rechargé',
+      cashOutDone: 'Envoyé',
+      topUpProcessing: 'Recharge en cours…',
+      cashOutProcessing: 'Envoi vers ton numéro {{number}}…',
+    },
+  },
+
   moi: {
     title: 'Moi',
     situation: 'Ma situation dans {{group}}',
+    groupsShowAll: 'Voir tous mes groupes ({{count}})',
+    groupsShowLess: 'Réduire',
     toPay: 'À payer',
     toPayValue: '{{amount}} avant {{date}}',
     upToDate: 'À jour',
@@ -2250,6 +2309,21 @@ export const uiFr = {
         'Le fichier ne contient que tes propres données : ni les numéros des autres membres, ni les votes secrets, ni ton code PIN.',
       tooLarge:
         'Le fichier est trop long pour être partagé depuis le téléphone. Exporte-le depuis la version web.',
+      json: 'Fichier complet de mes données (JSON, technique)',
+    },
+    moneyReport: {
+      title: 'Exporter mon dossier financier (PDF)',
+      hint: 'Ouvre le document dans ton navigateur',
+      sheetTitle: 'Mon dossier financier',
+      body: 'Un document PDF avec tes cotisations, tes paiements, tes retraits, tes prêts, tes enchères et ton portefeuille, présentés en tableaux, groupe par groupe.',
+      ownOnly:
+        'Il ne contient que tes données financières : ni tes conversations, ni tes votes, ni les numéros des autres membres.',
+      action: 'Ouvrir mon dossier financier',
+      preparing: 'Préparation du document…',
+      opened:
+        'Ton dossier financier s’ouvre dans ton navigateur. Tu peux l’enregistrer ou le partager depuis là.',
+      reopen: 'Ouvrir de nouveau',
+      openFailed: 'Le document n’a pas pu s’ouvrir. Réessaie dans un instant.',
     },
     delete: {
       title: 'Supprimer mon compte',

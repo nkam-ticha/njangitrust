@@ -3,6 +3,7 @@
 //   POST /v1/me/payment-number     body { number, operator? }  card: change my payment number (R13)
 //   POST /v1/me/account-deletion   card: delete my account (PRV-03)
 //   GET  /v1/me/data-export        my personal data as one JSON document, 5 an hour (PRV-03, D34)
+//   GET  /v1/me/money-report       a link to my financial record as a PDF (account.money-report.routes.ts)
 import { Router } from 'express';
 import { z } from 'zod';
 import { actorOf, requireAuth } from '../../http/auth';
@@ -10,6 +11,7 @@ import { consumeOrThrow, lazyLimiter } from '../../http/rate-limit';
 import { handle } from '../../http/validate';
 import { toPendingAction } from '../../dto';
 import { exportMyData } from './account.export';
+import { moneyReportRoutes } from './account.money-report.routes';
 import { requestChangePaymentNumber, requestDeleteAccount } from './account.service';
 
 const changeBody = z.strictObject({
@@ -22,6 +24,8 @@ const exportLimiter = lazyLimiter({ name: 'data-export-user', points: 5, duratio
 
 export function accountRoutes(): Router {
   const router = Router();
+  // The financial record has its own auth: the PDF link works without a bearer, with a signed token.
+  router.use('/money-report', moneyReportRoutes());
   router.use(requireAuth());
 
   router.post(

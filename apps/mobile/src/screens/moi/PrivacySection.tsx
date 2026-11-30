@@ -1,11 +1,12 @@
 // The privacy part of Moi (S-35; spec 1.4, Part 7): what other members see of me, what happens to what
-// members send (messages and files are deleted after three months, D33), and "Exporter mes données"
-// (PRV-03): one file with my own data only. Web downloads it; the phone opens its share sheet with the
-// file's text (no extra package, D4). Account deletion keeps its own button at the end of the screen.
+// members send (messages and files are deleted after three months, D33), and the exports (PRV-03):
+// "Exporter mon dossier financier (PDF)", my money only in tables (MoneyReportSheet), and the complete
+// machine-readable file with my own data only. Web downloads that file; the phone opens its share sheet
+// with the file's text (no extra package, D4). Account deletion keeps its own button at the end of the screen.
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Download } from 'lucide-react-native';
+import { Download, FileText } from 'lucide-react-native';
 import { space } from '@/theme';
 import { BottomSheet, Button, SectionHeader, Txt, useLang } from '@/ui';
 import { useConnectivity } from '@/state/connectivity';
@@ -13,12 +14,14 @@ import { useDataExport } from '@/features/account/useDataExport';
 import { errorMessage } from '@/features/errors/errorMessage';
 import { deliverFile } from '@/lib/deliverFile';
 import { FileTooLargeError } from '@/lib/fileRules';
+import { MoneyReportSheet } from './MoneyReportSheet';
 
 export function PrivacySection() {
   const { t } = useTranslation();
   const lang = useLang();
   const online = useConnectivity((s) => s.online);
   const [open, setOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [delivered, setDelivered] = useState(false);
   const [deliveryError, setDeliveryError] = useState<unknown>(null);
   const exporter = useDataExport();
@@ -59,10 +62,18 @@ export function PrivacySection() {
       <Button
         variant="secondary"
         fullWidth
-        icon={Download}
-        label={t('privacy.export.title')}
+        icon={FileText}
+        label={t('privacy.moneyReport.title')}
+        accessibilityHint={t('privacy.moneyReport.hint')}
+        onPress={() => setReportOpen(true)}
+      />
+      <Button
+        variant="text"
+        fullWidth
+        label={t('privacy.export.json')}
         onPress={() => setOpen(true)}
       />
+      <MoneyReportSheet visible={reportOpen} onClose={() => setReportOpen(false)} />
       <BottomSheet
         visible={open}
         onClose={close}

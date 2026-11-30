@@ -370,7 +370,7 @@ export const uiEn: UiCopyShape = {
     },
     paymentNumber: {
       title: 'Your payment number',
-      body: 'You pay and receive money on this Mobile Money number.',
+      body: 'You top up and cash out your wallet with this Mobile Money number.',
       sameAsLogin: 'Use my phone number',
       other: 'Use another number',
       label: 'Payment number',
@@ -835,10 +835,9 @@ export const uiEn: UiCopyShape = {
     },
     results: {
       paymentSuccess: 'Payment of {{amount}}: successful, ref. {{ref}}.',
-      paymentFailed: 'Payment of {{amount}}: refused by {{operator}}.',
-      paymentExpired:
-        'Payment of {{amount}}: no answer from {{operator}}. I’ll tell you if it arrives within 24 hours.',
-      withdrawalSuccess: 'Withdrawal of {{amount}}: sent to your number {{number}}, ref. {{ref}}.',
+      paymentFailed: 'Payment of {{amount}}: not completed. Nothing was taken from your wallet.',
+      paymentExpired: 'Payment of {{amount}}: no answer. Check your wallet before trying again.',
+      withdrawalSuccess: 'Withdrawal of {{amount}}: added to your wallet, ref. {{ref}}.',
       withdrawalFailed: 'Withdrawal of {{amount}}: not completed. Your money is still available.',
       withdrawalRefunded: 'Withdrawal of {{amount}} was reversed by the group operator.',
       voteRecorded: 'Vote “{{choice}}” recorded: {{title}}.',
@@ -846,7 +845,7 @@ export const uiEn: UiCopyShape = {
       proposalCreated: 'Proposal published: {{title}}. Voting open until {{date}}.',
       loanRequested: 'Loan request of {{amount}} sent to the admin.',
       loanRequestedVote: 'Loan request of {{amount}} put to the members’ vote.',
-      loanDisbursed: 'Loan of {{amount}} sent to your number {{number}}, ref. {{ref}}.',
+      loanDisbursed: 'Loan of {{amount}} added to your wallet, ref. {{ref}}.',
       bidPlaced:
         'Bid of {{amount}} recorded for round {{round}}. It stays secret until bidding closes.',
       numberChanged: 'Payment number changed. Withdrawals possible from {{date}}.',
@@ -939,10 +938,10 @@ export const uiEn: UiCopyShape = {
       message: 'Message',
     },
     notes: {
-      operatorRequest: 'You’ll get an {{operator}} request on {{number}}.',
+      operatorRequest: 'The amount will be taken from your wallet.',
       exactAmount: 'You’ll be charged exactly this amount, with no fee on top.',
       oldestFirst: 'The oldest round is suggested first. Tap Change to choose.',
-      withdrawalTo: 'Sent to your {{operator}} number {{number}}.',
+      withdrawalTo: 'Paid into your wallet.',
       holdUntil: 'Withdrawals blocked until {{date}}.',
       feeBorne: 'Fees are paid by whoever receives the money.',
       voteFinal: 'A vote can’t be changed.',
@@ -959,10 +958,10 @@ export const uiEn: UiCopyShape = {
       earlyExitSettlement: 'If the vote passes, settlement follows the mid-cycle exit rule.',
     },
     processing: {
-      payment: 'Waiting for your {{operator}} approval…',
+      payment: 'Payment in progress…',
       paymentHelp:
-        'Approve the request on your phone with your {{operator}} PIN. You can leave this screen: I’ll tell you as soon as it’s confirmed.',
-      withdrawal: 'Sending to your number {{number}}…',
+        'The amount is taken from your wallet. You can leave this screen: I’ll tell you as soon as it’s confirmed.',
+      withdrawal: 'Paying into your wallet…',
       generic: 'In progress…',
       stillWaiting: 'Still waiting for {{operator}}. Don’t start the payment again.',
     },
@@ -980,8 +979,8 @@ export const uiEn: UiCopyShape = {
     },
     failed: {
       insufficientBalance: {
-        title: 'Payment refused by {{operator}}',
-        body: 'Check your balance, then try again.',
+        title: 'Not enough in your wallet',
+        body: 'Your wallet does not hold enough. Top it up, then try again.',
       },
       declined: {
         title: 'Payment not approved',
@@ -1321,8 +1320,7 @@ export const uiEn: UiCopyShape = {
       upcomingRounds: 'Upcoming rounds',
       upcomingRow: 'Round {{round}}: {{name}}',
       roundPicker: 'Choose a round',
-      youPayHelp:
-        'Njangi prepares the card with the exact amount and fees. You confirm before any payment.',
+      youPayHelp: 'The exact amount is taken from your wallet. You confirm before any payment.',
     },
     previous: {
       roundChip: 'Round {{round}}',
@@ -1644,7 +1642,7 @@ export const uiEn: UiCopyShape = {
 
   withdraw: {
     title: 'Your round {{round}} payout',
-    titleGeneric: 'Withdraw your money',
+    titleGeneric: 'Withdraw to your wallet',
     reviewTitle: 'Review and confirm',
     available: 'Available',
     availableA11y: 'Available: {{words}}',
@@ -2072,9 +2070,66 @@ export const uiEn: UiCopyShape = {
 
   // Moi tab and settings (spec 1.4, R13, Part 7)
 
+  // The member's personal wallet (D44): top-up, cash-out to Mobile Money, history.
+  wallet: {
+    title: 'My wallet',
+    balanceLabel: 'Available balance',
+    topUp: 'Top up',
+    cashOut: 'Cash out to Mobile Money',
+    pendingTopUps: 'Top-up in progress: {{amount}}',
+    pendingCashOuts: 'Cash-out in progress: {{amount}}',
+    numberLine: 'Your payment number: {{operator}} {{number}}',
+    noNumber: 'Add your payment number in Me to top up and cash out.',
+    block: {
+      holdActive: 'Cash-outs to Mobile Money are on hold until {{date}}, after your number change.',
+      checkAlert:
+        'Cash-outs are paused: today’s check found a difference. They resume once it is corrected.',
+      inProgress:
+        'A cash-out is already on its way. Wait for it to finish before starting another.',
+      balanceTooLow: 'You need at least {{amount}} in your wallet to cash out.',
+    },
+    history: 'History',
+    loadMore: 'Show more',
+    loadingMore: 'Loading…',
+    emptyTitle: 'No activity yet',
+    emptyBody: 'Top up your wallet to pay your contributions.',
+    entryA11y: '{{date}}: {{details}}, {{amount}}',
+    topUpSheet: {
+      title: 'Top up your wallet',
+      reviewTitle: 'Check and confirm',
+      amountLabel: 'Amount to add',
+      limit: '{{amount}} maximum per operation',
+      from: 'From your {{operator}} number {{number}}',
+      prepare: 'Continue',
+    },
+    cashOutSheet: {
+      title: 'Cash out to Mobile Money',
+      reviewTitle: 'Check and confirm',
+      amountLabel: 'Amount to cash out',
+      all: 'All',
+      to: 'To your {{operator}} number {{number}}',
+      max: 'You can cash out at most {{amount}}.',
+      prepare: 'Continue',
+    },
+    pay: {
+      balance: 'Wallet balance: {{amount}}',
+      short: 'You are {{amount}} short in your wallet to pay.',
+      topUp: 'Top up {{amount}}',
+    },
+    withdrawNote: 'This money goes into your wallet. You can then cash it out to Mobile Money.',
+    card: {
+      topUpDone: 'Topped up',
+      cashOutDone: 'Sent',
+      topUpProcessing: 'Top-up in progress…',
+      cashOutProcessing: 'Sending to your number {{number}}…',
+    },
+  },
+
   moi: {
     title: 'Me',
     situation: 'My situation in {{group}}',
+    groupsShowAll: 'See all my groups ({{count}})',
+    groupsShowLess: 'Show less',
     toPay: 'To pay',
     toPayValue: '{{amount}} before {{date}}',
     upToDate: 'Up to date',
@@ -2208,6 +2263,21 @@ export const uiEn: UiCopyShape = {
       ownOnly:
         'The file holds only your own data: no other member’s number, no secret vote, no PIN.',
       tooLarge: 'The file is too long to share from the phone. Export it from the web version.',
+      json: 'Complete data file (JSON, technical)',
+    },
+    moneyReport: {
+      title: 'Export my financial record (PDF)',
+      hint: 'Opens the document in your browser',
+      sheetTitle: 'My financial record',
+      body: 'A PDF document with your contributions, payments, withdrawals, loans, bids and wallet, laid out in tables, group by group.',
+      ownOnly:
+        'It holds only your financial data: no conversations, no votes, no other member’s number.',
+      action: 'Open my financial record',
+      preparing: 'Preparing the document…',
+      opened:
+        'Your financial record is opening in your browser. You can save or share it from there.',
+      reopen: 'Open again',
+      openFailed: 'The document could not be opened. Try again in a moment.',
     },
     delete: {
       title: 'Delete my account',
