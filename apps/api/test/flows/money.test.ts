@@ -259,15 +259,16 @@ describe('payout and withdrawal (R5, D18.1)', () => {
     const none = await api(other).post(`/v1/groups/${groupId}/withdrawals`, { amount: 'ALL' });
     expect(none.body.code).toBe('NOTHING_TO_WITHDRAW');
     // The refusal says what is wrong, in both languages, not a generic "invalid details".
-    expect(none.body.messageEn).toMatch(/minimum 100/);
-    expect(none.body.messageFr).toMatch(/minimum 100/);
+    expect(none.body.messageEn).toMatch(/minimum 25/);
+    expect(none.body.messageFr).toMatch(/minimum 25/);
 
+    // D46: the minimum to withdraw from a group is 25 FCFA.
     const tooSmall = await api(beneficiary).post(`/v1/groups/${groupId}/withdrawals`, {
-      amount: 50,
+      amount: 24,
     });
     expect(tooSmall.body.code).toBe('BELOW_MINIMUM_WITHDRAWAL');
-    expect(tooSmall.body.messageEn).toMatch(/minimum withdrawal is 100/);
-    expect(tooSmall.body.messageFr).toMatch(/retrait minimum est de 100/);
+    expect(tooSmall.body.messageEn).toMatch(/minimum withdrawal is 25/);
+    expect(tooSmall.body.messageFr).toMatch(/retrait minimum est de 25/);
     const tooMuch = await api(beneficiary).post(`/v1/groups/${groupId}/withdrawals`, {
       amount: 90_000_000,
     });

@@ -42,14 +42,22 @@ describe('payout breakdown (CAI-03, Flow B, FEE-03)', () => {
     ).toMatchObject({ withdrawn: 80_840, withdrawalFees: 500, remaining: 0, nextWithdrawal: null });
   });
 
-  it('offers no next withdrawal below the 100 FCFA minimum', () => {
+  it('offers no next withdrawal below the 25 FCFA minimum (D46)', () => {
     const small = payoutBreakdown({
       contributions: [{ amount: 1_000, feeShare: 9 }],
-      deductions: [{ kind: 'FINE', amount: 400 }],
+      deductions: [{ kind: 'FINE', amount: 467 }],
       withdrawals: [],
       feeSchedule: MOCK_FEE_SCHEDULE,
     });
-    expect(small).toMatchObject({ remaining: 591, nextWithdrawal: null });
+    // 524 left: with the 500 fee only 24 could be sent, under the minimum.
+    expect(small).toMatchObject({ remaining: 524, nextWithdrawal: null });
+    const enough = payoutBreakdown({
+      contributions: [{ amount: 1_000, feeShare: 9 }],
+      deductions: [{ kind: 'FINE', amount: 466 }],
+      withdrawals: [],
+      feeSchedule: MOCK_FEE_SCHEDULE,
+    });
+    expect(enough).toMatchObject({ remaining: 525, nextWithdrawal: { maxAmount: 25, fee: 500 } });
   });
 
   it('refuses inconsistent figures', () => {

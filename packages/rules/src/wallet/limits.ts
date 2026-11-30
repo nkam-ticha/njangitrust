@@ -6,5 +6,5 @@
 export const WALLET_TX_LIMIT = 1_000_000;
 /** Smallest top-up: the smallest contribution a group can set (D23). */
 export const WALLET_TOP_UP_MIN = 25;
-/** Smallest cash-out: the withdrawal minimum (R5.4, D11). */
+/** Smallest cash-out to Mobile Money: 100 FCFA (D44; a group withdrawal to the wallet is 25, D46). */
 export const WALLET_CASH_OUT_MIN = 100;

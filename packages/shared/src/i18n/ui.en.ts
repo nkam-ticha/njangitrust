@@ -1656,7 +1656,7 @@ export const uiEn: UiCopyShape = {
     youReceive: 'You receive',
     fromBalance: 'Taken from your balance',
     to: 'To your {{operator}} number {{number}}',
-    min: 'The minimum is 100 FCFA.',
+    min: 'The minimum is 25 FCFA.',
     max: 'You can withdraw at most {{amount}}.',
     partialNote: 'You can withdraw in several goes. What you leave stays reserved for you.',
     prepare: 'Continue',

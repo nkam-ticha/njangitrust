@@ -33,12 +33,12 @@ describe('withdrawals (R5.4, R5.5)', () => {
     });
   });
 
-  it('allows any partial amount from 100 FCFA up to what is available', () => {
-    expect(validateWithdrawal({ ...base, amount: 100 })).toMatchObject({ ok: true, amount: 100 });
-    expect(validateWithdrawal({ ...base, amount: 99 })).toEqual({
+  it('allows any partial amount from 25 FCFA up to what is available (D46)', () => {
+    expect(validateWithdrawal({ ...base, amount: 25 })).toMatchObject({ ok: true, amount: 25 });
+    expect(validateWithdrawal({ ...base, amount: 24 })).toEqual({
       ok: false,
       code: 'BELOW_MINIMUM_WITHDRAWAL',
-      minimum: 100,
+      minimum: 25,
     });
     expect(validateWithdrawal({ ...base, amount: 80_841 })).toEqual({
       ok: false,
@@ -97,11 +97,11 @@ describe('withdrawals (R5.4, R5.5)', () => {
     });
   });
 
-  it('says nothing is available when the payable cannot cover 100 FCFA plus the fee', () => {
-    expect(validateWithdrawal({ ...base, payableBalance: 599, amount: 'ALL' })).toEqual({
+  it('says nothing is available when the payable cannot cover 25 FCFA plus the fee (D46)', () => {
+    expect(validateWithdrawal({ ...base, payableBalance: 524, amount: 'ALL' })).toEqual({
       ok: false,
       code: 'NOTHING_TO_WITHDRAW',
-      available: 99,
+      available: 24,
       locked: 0,
       unlocksAt: null,
     });

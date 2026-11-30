@@ -8,8 +8,8 @@ import type { HoldReason } from '../time';
 import type { SettleableDebt } from './auto-settlement';
 import { HOLD_APPLIES_TO, validateDisbursement, type DisbursementRefusal } from './disbursement';
 
-/** R5.4: the smallest withdrawal (D11: withdrawals only). */
-export const MIN_WITHDRAWAL = 100;
+/** R5.4: the smallest withdrawal from a group (D11: withdrawals only; D46: 25 FCFA, to the wallet). */
+export const MIN_WITHDRAWAL = 25;
 
 export type WithdrawalRefusal =
   | DisbursementRefusal
@@ -21,7 +21,7 @@ export type WithdrawalRefusal =
 
 /**
  * R5.4, R5.5: checks a withdrawal by the member to their own active number: no disbursement block
- * (validateDisbursement), one at a time, from 100 FCFA up to what is available (availableToWithdraw,
+ * (validateDisbursement), one at a time, from 25 FCFA (D46) up to what is available (availableToWithdraw,
  * the single definition: every due unsettled debt is held back, M1). `amount: 'ALL'` withdraws
  * everything available. On success the service posts DISBURSEMENT_SENT (D18.1).
  */

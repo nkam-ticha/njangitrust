@@ -99,8 +99,8 @@ export const RULES_R4_R5: readonly RuleText[] = [
   entry(
     'R5.4',
     R5,
-    'A withdrawal can only be made by the member, only to their own active payment number, for any amount from 100 FCFA up to what is available (2.5, "Available to withdraw"). Partial withdrawals are allowed. One withdrawal at a time per member. A withdrawal in progress appears at once in the ledger as money on its way; if the operator fails, it comes back to the payable of the member and due debts are taken from it first.',
-    "Seul le membre peut faire un retrait, uniquement vers son propre numéro de paiement actif, pour tout montant de 100 FCFA jusqu'à ce qui est disponible (2.5, « disponible au retrait »). Les retraits partiels sont permis. Un seul retrait à la fois par membre. Un retrait en cours apparaît aussitôt dans le registre comme de l'argent en route ; si l'opérateur échoue, il revient sur le solde du membre et les dettes échues y sont d'abord prélevées.",
+    'A withdrawal can only be made by the member, only to their own active payment number, for any amount from 25 FCFA up to what is available (2.5, "Available to withdraw"). Partial withdrawals are allowed. One withdrawal at a time per member. A withdrawal in progress appears at once in the ledger as money on its way; if the operator fails, it comes back to the payable of the member and due debts are taken from it first.',
+    "Seul le membre peut faire un retrait, uniquement vers son propre numéro de paiement actif, pour tout montant de 25 FCFA jusqu'à ce qui est disponible (2.5, « disponible au retrait »). Les retraits partiels sont permis. Un seul retrait à la fois par membre. Un retrait en cours apparaît aussitôt dans le registre comme de l'argent en route ; si l'opérateur échoue, il revient sur le solde du membre et les dettes échues y sont d'abord prélevées.",
     [
       'retrait',
       'retirer',

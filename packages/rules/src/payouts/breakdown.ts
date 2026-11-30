@@ -16,7 +16,7 @@ export interface PayoutBreakdown {
   withdrawn: Fcfa;
   withdrawalFees: Fcfa;
   remaining: Fcfa;
-  /** The most the beneficiary can still receive and its estimated fee, or null below 100 FCFA. */
+  /** The most the beneficiary can still receive and its estimated fee, or null below the 25 FCFA minimum (D46). */
   nextWithdrawal: { maxAmount: Fcfa; fee: Fcfa } | null;
 }
 

@@ -1698,7 +1698,7 @@ export const uiFr = {
     youReceive: 'Tu reçois',
     fromBalance: 'Pris sur ton solde',
     to: 'Sur ton numéro {{operator}} {{number}}',
-    min: 'Le minimum est de 100 FCFA.',
+    min: 'Le minimum est de 25 FCFA.',
     max: 'Tu peux retirer au plus {{amount}}.',
     partialNote: 'Tu peux retirer en plusieurs fois. Ce que tu laisses reste réservé pour toi.',
     prepare: 'Continuer',
