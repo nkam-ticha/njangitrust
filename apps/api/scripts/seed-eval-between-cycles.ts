@@ -34,7 +34,8 @@ if (target.pathname.replace(/^\//, '') !== 'njangitrust_eval') {
 // NODE_ENV=test only unlocks the frozen clock (src/lib/clock.ts); the demo clock file stays unread.
 process.env.DATABASE_URL = evalUrl;
 process.env.NODE_ENV = 'test';
-process.env.PAYMENT_PROVIDER = 'mock';
+// D44: with wallet money the edge is the simulator (top-ups confirm at once).
+process.env.PAYMENT_PROVIDER = process.env.GROUP_FUNDS === 'wallet' ? 'simulator' : 'mock';
 process.env.LOG_LEVEL = 'silent';
 for (const key of [
   'OPENROUTER_API_KEY',
@@ -138,7 +139,17 @@ async function payRound(groupId: string, who: Member, roundNumber: number): Prom
     .dues.filter((due) => due.roundNumber === roundNumber)
     .map((due) => due.id);
   if (ids.length === 0) fail(`nothing to pay for ${who.name} in round ${roundNumber}`);
-  const card = await api(member).post(`/v1/groups/${groupId}/payments`, { obligationIds: ids });
+  let card = await api(member).post(`/v1/groups/${groupId}/payments`, { obligationIds: ids });
+  if (card.status === 409 && (card.body as { code?: string }).code === 'WALLET_INSUFFICIENT') {
+    // D44: wallet money. Top the wallet up by exactly the shortfall, through the real card.
+    const shortfall = (card.body as { details: { shortfall: number } }).details.shortfall;
+    const topUp = await api(member).post('/v1/me/wallet/top-ups', {
+      amount: Math.max(shortfall, 25),
+    });
+    if (topUp.status !== 201) fail(`top-up card refused: ${topUp.status}`);
+    await factories.confirm(member, bodyOf<CardBody>(topUp).action.id);
+    card = await api(member).post(`/v1/groups/${groupId}/payments`, { obligationIds: ids });
+  }
   if (card.status !== 201) fail(`payment card refused: ${card.status}`);
   const done = await factories.confirm(member, bodyOf<CardBody>(card).action.id);
   if (done.status !== 200) fail(`payment not confirmed: ${done.status}`);

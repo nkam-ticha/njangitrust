@@ -249,6 +249,33 @@ interface Due {
   roundNumber: number | null;
 }
 
+/**
+ * Prepares the payment card. When the API runs on wallet money (D44) and the member's wallet is
+ * short, the wallet is topped up by exactly the shortfall through the real card and confirmation,
+ * then the card is prepared again: demo members never get ledger rows written by hand.
+ */
+async function prepareWithTopUp(
+  groupId: string,
+  obligationIds: string[],
+  token: string,
+): Promise<PendingActionBody> {
+  const prepare = () =>
+    api.post<PendingActionBody>(`/v1/groups/${groupId}/payments`, { obligationIds }, token);
+  try {
+    return await prepare();
+  } catch (error) {
+    if (!(error instanceof ApiFailure) || error.code !== 'WALLET_INSUFFICIENT') throw error;
+    const shortfall = Number(error.details.shortfall);
+    const { action } = await api.post<PendingActionBody>(
+      '/v1/me/wallet/top-ups',
+      { amount: Math.max(shortfall, 25) },
+      token,
+    );
+    await api.post(`/v1/pending-actions/${action.id}/confirm`, {}, token);
+    return prepare();
+  }
+}
+
 /** Pays everything the member owes for round 1; returns the payment to follow, if one was made. */
 async function payFirstRound(groupId: string, person: Person): Promise<string | null> {
   const session = await login(person);
@@ -256,11 +283,7 @@ async function payFirstRound(groupId: string, person: Person): Promise<string | 
   const first = dues.filter((due) => due.roundNumber === 1).map((due) => due.id);
   if (first.length === 0) return null;
   try {
-    const { action } = await api.post<PendingActionBody>(
-      `/v1/groups/${groupId}/payments`,
-      { obligationIds: first },
-      session.token,
-    );
+    const { action } = await prepareWithTopUp(groupId, first, session.token);
     const confirmed = await api.post<{ action: { result?: { ref?: string } } }>(
       `/v1/pending-actions/${action.id}/confirm`,
       {},

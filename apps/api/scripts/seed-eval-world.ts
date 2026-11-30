@@ -394,6 +394,17 @@ async function main() {
     });
   }
 
+  // D44: with wallet money every member needs a wallet that holds money to pay from. Done through
+  // the wallet services on the evaluation database (never ledger rows by hand): they read
+  // DATABASE_URL and PAYMENT_PROVIDER, so both are set here before they are imported.
+  process.env.DATABASE_URL = url!;
+  process.env.PAYMENT_PROVIDER = 'simulator';
+  const { resetEnvCache } = await import('../src/config/env');
+  resetEnvCache();
+  const { fundWallets } = await import('./fund-wallets');
+  await fundWallets(collegues.memberships.map((m) => m.userId));
+  console.log('Wallets funded (200 000 FCFA each, through the wallet services).');
+
   console.log('Eval world seeded successfully!');
   await prisma.$disconnect();
 }
