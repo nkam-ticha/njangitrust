@@ -281,6 +281,16 @@ export const readingSpecs = {
     args: s({}),
     example: {},
   }),
+  get_wallet: defineSpec({
+    ...L0,
+    name: 'get_wallet',
+    category: 'payments',
+    channels: PRIVATE,
+    description:
+      'The member’s own wallet (D44), shared by all their groups: balance, what can be cashed out now and why not, the limits, and the latest movements. Payments are taken from it and payouts go into it.',
+    args: s({}),
+    example: {},
+  }),
   get_notifications: defineSpec({
     ...L0,
     name: 'get_notifications',

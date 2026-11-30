@@ -101,6 +101,10 @@ const BEYOND_46 = [
   'mark_notifications_read',
   'cancel_meeting',
   'close_meeting',
+  // D44: the member's wallet (private chat only).
+  'get_wallet',
+  'top_up_wallet',
+  'cash_out_wallet',
 ];
 const ADMIN_46 = [
   'decide_loan',

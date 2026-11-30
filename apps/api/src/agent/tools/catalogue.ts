@@ -13,6 +13,7 @@ import { agentTools } from './agent.tools';
 import { chatTools } from './ported/chat.tools';
 import { meetingTools, statementAndAccountTools } from './ported/meetings.tools';
 import { moneyTools } from './ported/money.tools';
+import { walletTools } from './ported/wallet.tools';
 import { ToolRegistry } from './registry';
 import { ALL_SPECS } from './specs';
 import type { Tool } from './types';
@@ -28,6 +29,7 @@ export const ALL_TOOLS: readonly Tool[] = [
   ...inviteTools,
   ...agentTools,
   ...moneyTools,
+  ...walletTools,
   ...chatTools,
   ...meetingTools,
   ...meetingsModuleTools,

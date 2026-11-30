@@ -217,10 +217,6 @@ export const APP_GUIDE: readonly GuideEntry[] = [
       'cotisation',
       'contribution',
       'verser',
-      'mobile money',
-      'momo',
-      'mtn',
-      'orange',
       'dette',
       'debt',
       'amende a payer',
@@ -231,8 +227,8 @@ export const APP_GUIDE: readonly GuideEntry[] = [
     ],
     routes: ['(app)/(tabs)/caisse'],
     text: {
-      fr: 'Deux façons. Soit tu me dis "paie ma cotisation" : je prépare la carte avec le montant exact et les frais, tu la confirmes, puis tu reçois la demande de paiement Mobile Money (MTN ou Orange) sur ton téléphone pour valider avec ton code. Soit tu ouvres l’onglet «Caisse», section «Tour», et tu touches «Payer ma cotisation». Tes dettes (amendes, remboursements de prêt) sont listées sous «Mes dettes», au même endroit, et peuvent être payées en même temps. Le paiement n’est compté que lorsque l’opérateur confirme ; le résultat arrive dans la conversation. Si rien n’arrive sur ton téléphone, ne relance pas : attends le résultat, puis dis-le-moi.',
-      en: 'Two ways. Either tell me "pay my contribution": I prepare the card with the exact amount and fees, you confirm it, then you get the Mobile Money request (MTN or Orange) on your phone to approve with your code. Or open the “Funds” tab, “Round” section, and tap “Pay my contribution”. Your debts (fines, loan repayments) are listed under “My debts”, in the same place, and can be paid at the same time. The payment only counts once the operator confirms; the result arrives in the conversation. If nothing reaches your phone, do not try again: wait for the result, then tell me.',
+      fr: 'Le paiement est pris sur ton portefeuille (que tu recharges par Mobile Money), sans frais. Deux façons. Soit tu me dis "paie ma cotisation" : je prépare la carte avec le montant exact, tu la confirmes, et le montant est pris sur ton portefeuille tout de suite. Soit tu ouvres l’onglet «Caisse», section «Tour», et tu touches «Payer ma cotisation». Tes dettes (amendes, remboursements de prêt) sont listées sous «Mes dettes», au même endroit, et peuvent être payées en même temps. Si ton portefeuille ne contient pas assez, la carte te dit ce qui manque et te propose de recharger ce montant d’abord ; je peux aussi préparer la recharge. Le résultat arrive dans la conversation.',
+      en: 'The payment is taken from your wallet (which you top up by Mobile Money), with no fee. Two ways. Either tell me "pay my contribution": I prepare the card with the exact amount, you confirm it, and the amount is taken from your wallet at once. Or open the “Funds” tab, “Round” section, and tap “Pay my contribution”. Your debts (fines, loan repayments) are listed under “My debts”, in the same place, and can be paid at the same time. If your wallet does not hold enough, the card tells you what is missing and offers to top up that amount first; I can prepare the top-up too. The result arrives in the conversation.',
     },
   },
   {
@@ -257,8 +253,33 @@ export const APP_GUIDE: readonly GuideEntry[] = [
     ],
     routes: ['(app)/(tabs)/caisse'],
     text: {
-      fr: 'Quand c’est ton tour, le versement du tour devient disponible pour toi. Ouvre l’onglet «Caisse», section «Tour» : le bloc «Disponible» montre ce que tu peux retirer, avec le bouton «Retirer ton argent» (puis «Tout retirer» ou un montant, et «Continuer»). Ou dis-moi "retire mon argent" : je prépare la carte avec le montant et les frais, et tu confirmes. «Détail du versement» explique comment le montant est calculé. Après un changement de numéro de paiement, les retraits attendent un moment par sécurité ; je te donne la date exacte quand c’est le cas.',
-      en: 'When it is your turn, the round’s payout becomes available to you. Open the “Funds” tab, “Round” section: the “Available” block shows what you can withdraw, with the “Withdraw your money” button (then “Withdraw everything” or an amount, and “Continue”). Or tell me "withdraw my money": I prepare the card with the amount and fees, and you confirm. “Payout details” explains how the amount is worked out. After a payment-number change, withdrawals wait a while for safety; I give you the exact date when that applies.',
+      fr: 'Quand c’est ton tour, le versement du tour devient disponible pour toi. Ouvre l’onglet «Caisse», section «Tour» : le bloc «Disponible» montre ce que tu peux retirer, avec le bouton «Retirer vers ton portefeuille» (puis «Tout retirer» ou un montant, et «Continuer»). Ou dis-moi "retire mon argent" : je prépare la carte avec le montant, et tu confirmes. L’argent arrive tout de suite dans ton portefeuille («Mon portefeuille», dans l’onglet «Moi») ; de là, tu peux payer tes autres njangis ou le retirer vers Mobile Money. «Détail du versement» explique comment le montant est calculé. Après un changement de numéro de paiement, les retraits attendent un moment par sécurité ; je te donne la date exacte quand c’est le cas.',
+      en: 'When it is your turn, the round’s payout becomes available to you. Open the “Funds” tab, “Round” section: the “Available” block shows what you can withdraw, with the “Withdraw to your wallet” button (then “Withdraw everything” or an amount, and “Continue”). Or tell me "withdraw my money": I prepare the card with the amount, and you confirm. The money arrives at once in your wallet (“My wallet”, in the “Me” tab); from there you can pay your other njangis or cash it out to Mobile Money. “Payout details” explains how the amount is worked out. After a payment-number change, withdrawals wait a while for safety; I give you the exact date when that applies.',
+    },
+  },
+  {
+    id: 'wallet',
+    title: { fr: 'Mon portefeuille', en: 'My wallet' },
+    keywords: [
+      'portefeuille',
+      'wallet',
+      'recharger',
+      'recharge',
+      'top up',
+      'topup',
+      'cash out',
+      'retirer vers mobile money',
+      'solde',
+      'balance',
+      'deposit',
+      'depot',
+      'mobile money',
+      'momo',
+    ],
+    routes: ['(app)/wallet', '(app)/(tabs)/moi'],
+    text: {
+      fr: 'Tu as un seul portefeuille pour tous tes groupes. Ouvre l’onglet «Moi», puis «Mon portefeuille» : tu vois ton «Solde disponible», les boutons «Recharger» et «Retirer vers Mobile Money», et l’«Historique» de chaque opération. «Recharger» ajoute de l’argent depuis ton numéro de paiement Mobile Money ; «Retirer vers Mobile Money» envoie de l’argent de ton portefeuille vers ce même numéro, et seulement vers lui. Chaque opération a un montant minimum et un maximum ; demande-moi les limites, je les lis pour toi. Tes cotisations, amendes et remboursements sont pris sur ce portefeuille, et ce que tu reçois d’un groupe (ton versement, un prêt, un soutien) y arrive. Il n’y a pas de frais. Après un changement de numéro de paiement, les retraits vers Mobile Money attendent un moment par sécurité. Tu peux aussi me dire "recharge mon portefeuille de …" ou "retire … vers Mobile Money" : je prépare la carte et tu confirmes.',
+      en: 'You have one wallet for all your groups. Open the “Me” tab, then “My wallet”: you see your “Available balance”, the “Top up” and “Cash out to Mobile Money” buttons, and the “History” of every operation. “Top up” adds money from your Mobile Money payment number; “Cash out to Mobile Money” sends money from your wallet to that same number, and only to it. Each operation has a minimum and a maximum amount; ask me for the limits and I read them for you. Your contributions, fines and repayments are taken from this wallet, and what you receive from a group (your payout, a loan, support) arrives in it. There are no fees. After a payment-number change, cash-outs to Mobile Money wait a while for safety. You can also tell me "top up my wallet with …" or "cash out … to Mobile Money": I prepare the card and you confirm.',
     },
   },
   {
@@ -520,8 +541,8 @@ export const APP_GUIDE: readonly GuideEntry[] = [
     ],
     routes: ['(app)/(tabs)/moi'],
     text: {
-      fr: 'Dans l’onglet «Moi» : la ligne «Numéro de paiement» ouvre «Changer de numéro de paiement» (saisis le nouveau numéro et l’opérateur, puis «Continuer» : une carte s’affiche et tu la confirmes avec ton code PIN ; par sécurité, les retraits vers le nouveau numéro attendent ensuite un moment fixé par les règles du groupe). «Langue» passe l’app et mes réponses en français ou en anglais. En bas : «Se déconnecter», «Se déconnecter partout» (dans «Réglages») et «Supprimer mon compte» (possible seulement quand tu n’as plus d’obligation ni d’argent dans un groupe ; il faut ton code PIN). Il n’y a pas encore d’écran pour régler les notifications ni pour changer ton code PIN : pour les notifications, dis-moi ce que tu veux et je l’applique.',
-      en: 'In the “Me” tab: the “Payment number” row opens “Change payment number” (type the new number and the operator, then “Continue”: a card appears and you confirm it with your PIN; for safety, withdrawals to the new number then wait a while, set by the group’s rules). “Language” switches the app and my replies to French or English. At the bottom: “Log out”, “Log out everywhere” (in “Settings”) and “Delete my account” (only possible when you have no obligation or money left in any group; your PIN is needed). There is no screen yet to adjust notifications or to change your PIN: for notifications, tell me what you want and I apply it.',
+      fr: 'Dans l’onglet «Moi» : la ligne «Numéro de paiement» ouvre «Changer de numéro de paiement» (saisis le nouveau numéro et l’opérateur, puis «Continuer» : une carte s’affiche et tu la confirmes avec ton code PIN ; par sécurité, les retraits vers Mobile Money attendent ensuite un moment fixé par les règles du groupe). «Langue» passe l’app et mes réponses en français ou en anglais. En bas : «Se déconnecter», «Se déconnecter partout» (dans «Réglages») et «Supprimer mon compte» (possible seulement quand tu n’as plus d’obligation ni d’argent dans un groupe ou dans ton portefeuille ; il faut ton code PIN). Il n’y a pas encore d’écran pour régler les notifications ni pour changer ton code PIN : pour les notifications, dis-moi ce que tu veux et je l’applique.',
+      en: 'In the “Me” tab: the “Payment number” row opens “Change payment number” (type the new number and the operator, then “Continue”: a card appears and you confirm it with your PIN; for safety, cash-outs to Mobile Money then wait a while, set by the group’s rules). “Language” switches the app and my replies to French or English. At the bottom: “Log out”, “Log out everywhere” (in “Settings”) and “Delete my account” (only possible when you have no obligation or money left in any group or in your wallet; your PIN is needed). There is no screen yet to adjust notifications or to change your PIN: for notifications, tell me what you want and I apply it.',
     },
   },
   {

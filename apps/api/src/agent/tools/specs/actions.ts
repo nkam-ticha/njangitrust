@@ -54,6 +54,25 @@ export const actionSpecs = {
     ),
     example: { all: true },
   }),
+  top_up_wallet: defineSpec({
+    ...l1('payments'),
+    name: 'top_up_wallet',
+    description:
+      'Prepares a top-up of the member’s own wallet (French: "recharger mon portefeuille", "recharge", "mettre de l’argent", "dépôt") by Mobile Money from their own payment number (25 to 1 000 000 FCFA per top-up), the amount exactly as the member said it. Use it whenever the member asks to add money to their wallet.',
+    args: s({ amount: amountArg }),
+    example: { amount: 10_000 },
+  }),
+  cash_out_wallet: defineSpec({
+    ...l1('payments'),
+    name: 'cash_out_wallet',
+    description:
+      'Prepares sending money from the member’s wallet to their own Mobile Money number (French: "retirer de mon portefeuille vers Mobile Money"; 100 to 1 000 000 FCFA): an amount, or all: true for what can be cashed out now.',
+    args: s({ amount: amountArg.optional(), all: z.literal(true).optional() }).refine(
+      (v) => (v.amount === undefined) !== (v.all === undefined),
+      'AMOUNT_OR_ALL',
+    ),
+    example: { all: true },
+  }),
   request_loan: defineSpec({
     ...l1('loans'),
     name: 'request_loan',
