@@ -14,6 +14,10 @@ export async function settleDueDebts(
   tx: Tx,
   input: { groupId: string; membershipId: string; now: Date; roundId?: string | null },
 ): Promise<{ settledAmount: number; settledIds: string[]; uncoveredAmount: number }> {
+  // The payable and the debts are read under the group lock, the one the ledger entry below takes
+  // anyway: a withdrawal or another settlement that commits between the read and the entry cannot
+  // leave the payable below zero (2.5 invariant 2). Rounds are locked before the group (cycles.locks).
+  await tx.$queryRaw`SELECT "id" FROM "Group" WHERE "id" = ${input.groupId}::uuid FOR UPDATE`;
   const account = payableAccount(input.membershipId);
   const [postings, rows] = await Promise.all([
     tx.ledgerPosting.findMany({

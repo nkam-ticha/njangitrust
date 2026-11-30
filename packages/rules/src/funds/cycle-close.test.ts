@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   cycleCloseCandidates,
+  outstandingDebtOf,
   planCycleClose,
   type CycleCloseMember,
   type CycleCloseFacts,
@@ -224,5 +225,17 @@ describe('closing a cycle: the distribution plan (R9.3, E8)', () => {
         }
       }
     }
+  });
+});
+
+describe('outstandingDebtOf (D40.1, R7.8)', () => {
+  it('is the larger of the unpaid obligations and the ledger receivable', () => {
+    expect(outstandingDebtOf({ unpaidObligations: 16_750, receivable: 33_500 })).toBe(33_500);
+    expect(outstandingDebtOf({ unpaidObligations: 10_000, receivable: 1_000 })).toBe(10_000);
+    expect(outstandingDebtOf({ unpaidObligations: 0, receivable: 0 })).toBe(0);
+  });
+
+  it('never goes below zero', () => {
+    expect(outstandingDebtOf({ unpaidObligations: 0, receivable: -50 })).toBe(0);
   });
 });

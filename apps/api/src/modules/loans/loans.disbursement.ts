@@ -9,13 +9,18 @@ import {
 } from '@njangi/rules';
 import { randomUUID } from 'node:crypto';
 import type { Job } from 'bullmq';
+import { componentLogger } from '../../lib/logger';
 import { getPrisma } from '../../lib/prisma';
 import { clock } from '../../lib/clock';
 import { dispatchJob } from '../../jobs/dispatch';
 import { registerJob, registerRepeatable } from '../../jobs/registry';
 import { getCurrentParams } from '../rulesets';
-import { createLoanDisbursement } from '../payouts/withdrawals.service';
-import { registerLoanDisbursementScheduler } from './loans.service';
+import {
+  askBeforeResending,
+  createLoanDisbursement,
+  sendDisbursementNow,
+} from '../payouts/withdrawals.service';
+import { expireStaleLoanRequests, registerLoanDisbursementScheduler } from './loans.service';
 
 export async function scheduleLoanDisbursement(loanId: string): Promise<void> {
   await dispatchJob(
@@ -27,6 +32,14 @@ export async function scheduleLoanDisbursement(loanId: string): Promise<void> {
 
 export async function disburseApprovedLoan(loanId: string): Promise<void> {
   const db = getPrisma();
+  // Rule 8, M2: a send that was returned may still have been paid. It is asked about before the loan
+  // is sent again; only a provider that says FAILED again lets a second send start.
+  const previous = await db.loan.findUnique({
+    where: { id: loanId },
+    select: { disbursementId: true },
+  });
+  if (previous?.disbursementId && (await askBeforeResending(previous.disbursementId)) !== 'retry')
+    return;
   const created = await db.$transaction(async (tx) => {
     // Exit settlement locks the membership before expiring an approved loan. Use the same
     // lock order here so an exit cannot miss a disbursement created concurrently.
@@ -124,12 +137,7 @@ export async function disburseApprovedLoan(loanId: string): Promise<void> {
     });
     return disbursement.id;
   });
-  if (created)
-    await dispatchJob(
-      'disbursements.submit',
-      { disbursementId: created },
-      { jobId: `disbursement-submit-${created}` },
-    );
+  if (created) await sendDisbursementNow(created);
 }
 
 export function registerLoanDisbursementJob(): void {
@@ -146,6 +154,16 @@ export function registerLoanDisbursementJob(): void {
     name: 'loans.disburse.scan',
     keepNoHistory: true,
     process: async () => {
+      // R7.4: requests nobody decided in 72 hours expire on the same hourly pass.
+      try {
+        await expireStaleLoanRequests();
+      } catch (error) {
+        // It must never skip this hour's disbursements.
+        componentLogger('loans').error(
+          { errorName: error instanceof Error ? error.name : 'Error' },
+          'expiring loan requests failed',
+        );
+      }
       const loans = await getPrisma().loan.findMany({
         where: { status: 'APPROVED', group: { status: { not: 'CLOSED' } } },
         select: { id: true },

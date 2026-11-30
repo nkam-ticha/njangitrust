@@ -1,6 +1,12 @@
 // Round reads and payout breakdowns (spec 2.7, R2, R5). Money totals come from the ledger and
 // calculations from @njangi/rules; returned records are allowlisted here.
-import { dueDebtsTotal, payableAccount, payoutBreakdown, WITHHELD_DEBT_KINDS } from '@njangi/rules';
+import {
+  dueDebtsTotal,
+  payoutBreakdown,
+  roundPayoutFigures,
+  sumFcfa,
+  WITHHELD_DEBT_KINDS,
+} from '@njangi/rules';
 import { getPrisma } from '../../lib/prisma';
 import { clock } from '../../lib/clock';
 import { authorizeGroup } from '../../permissions';
@@ -74,11 +80,13 @@ export async function readRound(userId: string, groupId: string, number: number)
         row.obligations.find((item) => item.kind === 'CONTRIBUTION')?.amount ?? null,
       paidCount: paid.length,
       contributionCount: row.obligations.filter((item) => item.kind === 'CONTRIBUTION').length,
-      collected: paid.reduce((sum, item) => sum + item.amount, 0),
+      collected: sumFcfa(paid.map((item) => item.amount)),
       // What the round expects in all (the ring's target): every contribution not cancelled.
-      target: row.obligations
-        .filter((item) => item.kind === 'CONTRIBUTION' && item.status !== 'CANCELLED')
-        .reduce((sum, item) => sum + item.amount, 0),
+      target: sumFcfa(
+        row.obligations
+          .filter((item) => item.kind === 'CONTRIBUTION' && item.status !== 'CANCELLED')
+          .map((item) => item.amount),
+      ),
       unpaidMembershipIds: row.obligations
         .filter((item) => item.kind === 'CONTRIBUTION' && item.status === 'DUE')
         .map((item) => item.membershipId),
@@ -99,56 +107,35 @@ export async function readPayoutBreakdown(userId: string, groupId: string, numbe
   });
   if (!round) throw roundError('ROUND_NOT_FOUND');
   if (!round.beneficiaryMembershipId) throw roundError('PAYOUT_NOT_ASSIGNED');
-  const entries = await getPrisma().ledgerTransaction.findMany({
-    where: { groupId, roundId: round.id },
-    include: { postings: true },
-    orderBy: { seq: 'asc' },
+  // The group's whole ledger: a payment that paid this round can be tagged with another round (one
+  // request pays several) and a withdrawal carries no round at all (CAI-03).
+  const [entries, contributionRows] = await Promise.all([
+    getPrisma().ledgerTransaction.findMany({
+      where: { groupId },
+      include: { postings: true },
+      orderBy: { seq: 'asc' },
+    }),
+    getPrisma().obligation.findMany({
+      where: { roundId: round.id, kind: 'CONTRIBUTION' },
+      select: { id: true },
+    }),
+  ]);
+  const { contributions, deductions, withdrawals } = roundPayoutFigures({
+    membershipId: round.beneficiaryMembershipId,
+    roundId: round.id,
+    payoutAt: round.payoutAt,
+    contributionObligationIds: new Set(contributionRows.map((row) => row.id)),
+    entries: entries.map((entry) => ({
+      seq: entry.seq,
+      type: entry.type,
+      roundId: entry.roundId,
+      membershipId: entry.membershipId,
+      refId: entry.refId,
+      occurredAt: entry.occurredAt.toISOString(),
+      metadata: entry.metadata,
+      postings: entry.postings,
+    })),
   });
-  const payable = payableAccount(round.beneficiaryMembershipId);
-  const contributions: { amount: number; feeShare: number }[] = [];
-  const deductions: { kind: 'BID' | 'FINE' | 'CORRECTION' | 'LOAN_INSTALLMENT'; amount: number }[] =
-    [];
-  const withdrawals: { amount: number; fee: number }[] = [];
-  for (const entry of entries) {
-    const metadata = entry.metadata as Record<string, unknown>;
-    if (entry.type === 'PAYMENT_RECEIVED' && Array.isArray(metadata.parts)) {
-      for (const raw of metadata.parts) {
-        if (!raw || typeof raw !== 'object') continue;
-        const part = raw as Record<string, unknown>;
-        if (
-          part.kind === 'CONTRIBUTION' &&
-          part.account === payable &&
-          Number.isSafeInteger(part.amount)
-        ) {
-          contributions.push({
-            amount: Number(part.amount),
-            feeShare: Number.isSafeInteger(part.feeShare) ? Number(part.feeShare) : 0,
-          });
-        }
-      }
-    }
-    if (entry.type === 'AUTO_SETTLEMENT' && Array.isArray(metadata.debts)) {
-      for (const raw of metadata.debts) {
-        if (!raw || typeof raw !== 'object') continue;
-        const debt = raw as Record<string, unknown>;
-        if (
-          ['BID', 'FINE', 'CORRECTION', 'LOAN_INSTALLMENT'].includes(String(debt.kind)) &&
-          Number.isSafeInteger(debt.amount)
-        )
-          deductions.push({
-            kind: debt.kind as (typeof deductions)[number]['kind'],
-            amount: Number(debt.amount),
-          });
-      }
-    }
-    if (entry.type === 'WITHDRAWAL_COMPLETED') {
-      const posting = entry.postings.find((item) => item.account === payable && item.amount > 0);
-      if (posting) {
-        const meta = metadata;
-        withdrawals.push({ amount: Number(meta.amount ?? 0), fee: Number(meta.feeActual ?? 0) });
-      }
-    }
-  }
   const configured = getEnv().FEE_SCHEDULE;
   const feeSchedule = {
     collection: [
@@ -175,10 +162,11 @@ export async function readPayoutBreakdown(userId: string, groupId: string, numbe
       })
     : [];
   // The next withdrawal shown holds those debts back too: it never exceeds what a withdrawal allows.
+  // Spec 2.11: what the beneficiary has withdrawn and may still withdraw is theirs alone to see.
   const full = payoutBreakdown({
     contributions,
     deductions,
-    withdrawals,
+    withdrawals: isBeneficiary ? withdrawals : [],
     feeSchedule,
     heldForDebts: dueDebtsTotal(debts, now),
   });

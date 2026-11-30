@@ -26,6 +26,13 @@ export const paymentError = defineErrors({
       'A payment request is already pending for this item.',
     ),
   },
+  PAYMENT_KIND_NOT_ALLOWED: {
+    status: 409,
+    text: tx(
+      'Tu as quitté ce groupe : tu ne peux plus payer que ce que tu dois encore.',
+      'You left this group: you can only pay what you still owe.',
+    ),
+  },
   PAYMENT_BLOCKED_BY_EXIT_VOTE: {
     status: 409,
     text: tx(

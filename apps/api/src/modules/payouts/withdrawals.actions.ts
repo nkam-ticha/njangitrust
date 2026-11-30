@@ -1,10 +1,9 @@
 // WITHDRAW (L1, R5.4-R5.5). A withdrawal always requires the member to confirm an exact preview.
 import { z } from 'zod';
-import { dispatchJob } from '../../jobs/dispatch';
 import { lockGroup } from '../../permissions';
 import type { ActionContext } from '../pending-actions';
 import { assertSamePreview, defineActionHandler } from '../pending-actions';
-import { createWithdrawal, withdrawalPreview } from './withdrawals.service';
+import { createWithdrawal, sendDisbursementNow, withdrawalPreview } from './withdrawals.service';
 
 const args = z.strictObject({
   groupId: z.string().uuid(),
@@ -48,13 +47,7 @@ export const withdrawHandler = defineActionHandler({
       amount: fresh.withdrawal.amount,
       feeEstimated: fresh.withdrawal.feeEstimate,
     });
-    ctx.afterCommit(() =>
-      dispatchJob(
-        'disbursements.submit',
-        { disbursementId: disbursement.id },
-        { jobId: `disbursement-submit-${disbursement.id}` },
-      ),
-    );
+    ctx.afterCommit(() => sendDisbursementNow(disbursement.id));
     return {
       outcome: 'processing',
       resultRef: disbursement.id,

@@ -36,7 +36,7 @@ export function paymentGroupRoutes(): Router {
       { params: z.strictObject({ groupId: uuidSchema }), body: requestSchema },
       async ({ params, body }, req, res) => {
         const actor = actorOf(req);
-        await authorizeGroup(actor.userId, params.groupId, 'group.payments.create');
+        await authorizeGroup(actor.userId, params.groupId, 'group.payments.owed');
         const action = await createPendingAction({
           userId: actor.userId,
           groupId: params.groupId,

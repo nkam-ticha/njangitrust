@@ -5,6 +5,7 @@ export {
   configuredFeeSchedule,
   getLoanQuote,
   decideAdminLoanByVote,
+  expireStaleLoanRequests,
   hasLoanDisbursementScheduler,
   listLoans,
   markLoanRepaidWhenClear,

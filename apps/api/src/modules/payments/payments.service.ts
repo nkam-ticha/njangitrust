@@ -1,6 +1,7 @@
 // Collection request and settlement (spec 2.6, R3-R4). Routes and tools share this PendingAction.
 import { randomUUID } from 'node:crypto';
 import {
+  endedMemberMayPay,
   isOnTime,
   paymentReceivedPostings,
   preparePayment,
@@ -9,6 +10,7 @@ import {
   type OpenObligation,
 } from '@njangi/rules';
 import { formatXAF } from '@njangi/shared';
+import { walletTexts } from '@njangi/shared/i18n/server/wallet';
 import { getEnv } from '../../config/env';
 import { clock } from '../../lib/clock';
 import { componentLogger } from '../../lib/logger';
@@ -17,7 +19,20 @@ import { scheduleFee } from '@njangi/rules';
 import { appendLedgerEntry } from '../ledger';
 import { authorizeGroup, type AuthActor } from '../../permissions';
 import { completePendingAction, createPendingAction, type ActionOrigin } from '../pending-actions';
-import { getPaymentProvider, isSendClaim, providerRefused, sendClaim } from '../providers';
+import {
+  getProviderFor,
+  isSendClaim,
+  ProviderRefusal,
+  providerRefused,
+  sendClaim,
+  settlesAtOnce,
+} from '../providers';
+import {
+  orphanWalletPaymentIds,
+  paymentBooked,
+  reverseWalletPayment,
+  walletPaymentRef,
+} from '../wallet';
 import { paymentError } from './payments.errors';
 import { markLoanRepaidWhenClear } from '../loans';
 import { settleDueDebts } from '../payouts/payouts.settlement';
@@ -34,9 +49,12 @@ function feeSchedule() {
 
 async function loadObligations(db: Db, groupId: string, userId: string, ids: string[]) {
   const member = await db.membership.findFirst({
-    where: { groupId, userId, status: { in: ['ACTIVE', 'LEAVING'] } },
+    // R12.3: a member who LEFT or was REMOVED still pays what they owe (the permission to start the
+    // payment, 'group.payments.owed', is checked by the caller); the check below keeps it to that.
+    where: { groupId, userId, status: { in: ['ACTIVE', 'LEAVING', 'LEFT', 'REMOVED'] } },
     select: {
       id: true,
+      status: true,
       user: {
         select: {
           paymentNumbers: { where: { activeTo: null }, take: 1, select: { number: true } },
@@ -53,6 +71,27 @@ async function loadObligations(db: Db, groupId: string, userId: string, ids: str
     },
   });
   if (obligations.length !== ids.length) throw paymentError('OBLIGATION_NOT_AVAILABLE');
+  if (member.status === 'LEFT' || member.status === 'REMOVED') {
+    // R12.3, R12.4: only their own obligations of this group that are still due, of a kind a
+    // member can owe: one refusal of the rules per obligation.
+    for (const obligation of obligations) {
+      const may = endedMemberMayPay({
+        membershipId: member.id,
+        groupId,
+        obligation: {
+          id: obligation.id,
+          membershipId: obligation.membershipId,
+          groupId: obligation.groupId,
+          kind: obligation.kind,
+          status: obligation.status,
+        },
+      });
+      if (!may.ok)
+        throw paymentError(
+          may.code === 'KIND_NOT_PAYABLE' ? 'PAYMENT_KIND_NOT_ALLOWED' : 'OBLIGATION_NOT_AVAILABLE',
+        );
+    }
+  }
   const pending = await db.paymentIntent.findMany({
     where: {
       groupId,
@@ -195,7 +234,8 @@ export async function submitPaymentIntent(id: string): Promise<void> {
   });
   if (claimed.count !== 1) return;
   try {
-    const result = await getPaymentProvider().requestPayment({
+    // D44, rule 8: the row's own provider, never the configured one.
+    const result = await getProviderFor(intent.provider).requestPayment({
       amount: intent.amount,
       phone: intent.phoneSnapshot,
       externalRef: intent.id,
@@ -205,11 +245,14 @@ export async function submitPaymentIntent(id: string): Promise<void> {
       where: { id, providerRef: claim },
       data: { providerRef: result.providerRef, status: 'PENDING' },
     });
+    // D44: the wallet and the simulator confirm at once, so the status is checked in this request;
+    // the scheduled poll stays as the safety net.
+    if (settlesAtOnce(intent.provider)) await pollPaymentIntent(id);
     await schedulePaymentPoll(id, 5_000);
   } catch (error) {
     if (providerRefused(error)) {
       // The operator said no before taking anything: the payment has failed.
-      await failPaymentIntent(id);
+      await failPaymentIntent(id, error instanceof ProviderRefusal ? error.reason : undefined);
       return;
     }
     log.error(
@@ -221,7 +264,7 @@ export async function submitPaymentIntent(id: string): Promise<void> {
 }
 
 /** The operator refused or failed the collection: nothing is paid, the member is told. */
-async function failPaymentIntent(id: string): Promise<void> {
+async function failPaymentIntent(id: string, reason?: string): Promise<void> {
   const db = getPrisma();
   const changed = await db.paymentIntent.updateMany({
     where: { id, status: { in: ['CREATED', 'PENDING', 'EXPIRED'] } },
@@ -232,24 +275,131 @@ async function failPaymentIntent(id: string): Promise<void> {
     where: { resultRef: id, status: 'CONFIRMED' },
     select: { id: true },
   });
-  if (action)
+  if (action) {
+    // D44: a short wallet says so, it is not the operator's refusal.
+    const short = reason === 'WALLET_INSUFFICIENT';
     await completePendingAction(action.id, {
       status: 'FAILED',
-      failureCode: 'PAYMENT_REQUEST_FAILED',
-      failureText: {
-        fr: 'Paiement refusé par l’opérateur. Vérifie ton solde puis réessaie.',
-        en: 'The operator declined the payment. Check your balance and try again.',
-      },
+      failureCode: short ? 'WALLET_INSUFFICIENT' : 'PAYMENT_REQUEST_FAILED',
+      failureText: short
+        ? walletTexts.payFailedInsufficient
+        : {
+            fr: 'Paiement refusé par l’opérateur. Vérifie ton solde puis réessaie.',
+            en: 'The operator declined the payment. Check your balance and try again.',
+          },
     });
+  }
+}
+
+/**
+ * A collection recorded when the member confirmed but never handed to the operator (the server
+ * stopped after the commit, before the request left): it would reserve its obligations for good and
+ * block closing, leaving and deleting. Asked now, once: `submitPaymentIntent` claims the row first,
+ * so a run that overlaps the normal one, or a second recovery, never sends it twice (rule 8). Only
+ * rows older than two minutes are taken, so the normal path is never raced.
+ */
+export async function recoverUnsentPayments(
+  now: Date = clock.now(),
+  options: { limit?: number; groupId?: string } = {},
+): Promise<number> {
+  const db = getPrisma();
+  const limit = options.limit ?? 50;
+  const inGroup = options.groupId ? { groupId: options.groupId } : {};
+  // D44, H1: wallet payments that ended FAILED or EXPIRED with their debit booked are given back.
+  let handled = 0;
+  for (const id of await orphanWalletPaymentIds({
+    olderThan: new Date(now.getTime() - WALLET_QUIET_MS),
+    limit,
+    groupId: options.groupId,
+  })) {
+    await reverseWalletPayment(id);
+    handled += 1;
+  }
+  const stale = await db.paymentIntent.findMany({
+    where: {
+      status: 'CREATED',
+      providerRef: null,
+      createdAt: { lt: new Date(now.getTime() - 2 * 60_000) },
+      // D28: a closed group takes no new activity. A wallet row is the exception: its money moves
+      // between the member's wallet and the group, and it must never be left half done.
+      OR: [{ provider: 'wallet' }, { group: { status: { not: 'CLOSED' } } }],
+      ...inGroup,
+    },
+    select: { id: true },
+    orderBy: { createdAt: 'asc' },
+    take: limit,
+  });
+  for (const { id } of stale) await submitPaymentIntent(id);
+  // D44, rule 8: a wallet payment left with a claim, or PENDING with its debit booked and nobody
+  // polling it, is resolved from the wallet ledger; closed groups included (M4).
+  const left = await db.paymentIntent.findMany({
+    where: {
+      provider: 'wallet',
+      OR: [
+        {
+          status: 'CREATED',
+          providerRef: { startsWith: 'claim:' },
+          updatedAt: { lt: new Date(now.getTime() - WALLET_CLAIM_GRACE_MS) },
+        },
+        { status: 'PENDING', updatedAt: { lt: new Date(now.getTime() - WALLET_QUIET_MS) } },
+      ],
+      ...inGroup,
+    },
+    select: { id: true },
+    orderBy: { createdAt: 'asc' },
+    take: limit,
+  });
+  for (const { id } of left) await pollPaymentIntent(id);
+  return handled + stale.length + left.length;
+}
+
+/** How long a claim may sit before a wallet payment stops assuming its sender is still running. */
+const WALLET_CLAIM_GRACE_MS = 60_000;
+/** A wallet payment quiet for this long is not being worked on by a request any more. */
+const WALLET_QUIET_MS = 3 * 60_000;
+
+/**
+ * D44, rule 8: a wallet payment left with a claim (the process stopped between the debit and the
+ * row's update, or before the debit) is KNOWN from the wallet ledger, which is our own database.
+ * Booked: the reference is set and the payment continues. Not booked: nothing was taken (the
+ * booking is one transaction), so the claim is released and the same idempotent call is made again.
+ * Both updates are guarded on the claim value, so two pollers cannot both act. Returns true when the
+ * row was resolved and polling should go on.
+ */
+async function resolveWalletClaim(
+  id: string,
+  intent: { providerRef: string | null; updatedAt: Date },
+): Promise<boolean> {
+  if (!intent.providerRef || clock.nowMs() - intent.updatedAt.getTime() < WALLET_CLAIM_GRACE_MS)
+    return false;
+  const db = getPrisma();
+  if (await paymentBooked(id)) {
+    const set = await db.paymentIntent.updateMany({
+      where: { id, status: 'CREATED', providerRef: intent.providerRef },
+      data: { providerRef: walletPaymentRef(id), status: 'PENDING' },
+    });
+    return set.count === 1;
+  }
+  const released = await db.paymentIntent.updateMany({
+    where: { id, status: 'CREATED', providerRef: intent.providerRef },
+    data: { providerRef: null },
+  });
+  if (released.count === 1) await submitPaymentIntent(id);
+  return false;
 }
 
 export async function pollPaymentIntent(id: string): Promise<void> {
   const db = getPrisma();
-  const intent = await db.paymentIntent.findUnique({ where: { id } });
+  let intent = await db.paymentIntent.findUnique({ where: { id } });
   if (!intent || !['CREATED', 'PENDING', 'EXPIRED'].includes(intent.status)) return;
   if (!intent.providerRef) {
     await submitPaymentIntent(id);
     return;
+  }
+  if (isSendClaim(intent.providerRef) && intent.provider === 'wallet') {
+    if (!(await resolveWalletClaim(id, intent))) return;
+    intent = await db.paymentIntent.findUnique({ where: { id } });
+    if (!intent || intent.status !== 'PENDING' || !intent.providerRef) return;
   }
   if (isSendClaim(intent.providerRef)) {
     // Sent, answer lost: it stays reserved (never asked twice) and is marked for a manual check.
@@ -259,9 +409,9 @@ export async function pollPaymentIntent(id: string): Promise<void> {
     });
     return;
   }
-  let status: Awaited<ReturnType<ReturnType<typeof getPaymentProvider>['getPaymentStatus']>>;
+  let status: Awaited<ReturnType<ReturnType<typeof getProviderFor>['getPaymentStatus']>>;
   try {
-    status = await getPaymentProvider().getPaymentStatus(intent.providerRef);
+    status = await getProviderFor(intent.provider).getPaymentStatus(intent.providerRef);
   } catch (error) {
     log.warn(
       { paymentIntentId: id, errorName: error instanceof Error ? error.name : 'Error' },
@@ -314,20 +464,63 @@ export async function pollPaymentIntent(id: string): Promise<void> {
     }
     return;
   }
-  await settleSuccessfulPayment(id, status);
+  try {
+    await settleSuccessfulPayment(id, status);
+  } catch (error) {
+    // D44, H1: a wallet payment that can never be booked in its group is given back. A failure
+    // that may pass (the database, a timeout) is retried by the poll as before.
+    if (intent.provider === 'wallet' && isPermanentSettleFailure(error)) {
+      log.error(
+        { paymentIntentId: id, errorName: error instanceof Error ? error.name : 'Error' },
+        'wallet payment cannot be settled in its group; giving it back',
+      );
+      await reverseWalletPayment(id);
+      return;
+    }
+    throw error;
+  }
 }
 
-async function settleSuccessfulPayment(
+/** The payment can never be booked as it stands: its obligations changed under it. */
+class PaymentNotSettleable extends Error {
+  override name = 'PaymentNotSettleable';
+}
+
+/** Permanent: the obligations changed, or the ledger entry itself is refused (not a database fault). */
+const isPermanentSettleFailure = (error: unknown): boolean =>
+  error instanceof PaymentNotSettleable || error instanceof RangeError;
+
+export async function settleSuccessfulPayment(
   id: string,
   providerResult: { fee?: number; operator?: 'MTN' | 'ORANGE'; operatorRef?: string },
 ): Promise<void> {
   const db = getPrisma();
   const now = clock.now();
+  let refused = false;
   await db.$transaction(async (tx) => {
     // Two polls can arrive together: the row lock makes the second one see SUCCESSFUL and stop.
     await tx.$queryRaw`SELECT "id" FROM "PaymentIntent" WHERE "id" = ${id}::uuid FOR UPDATE`;
     const intent = await tx.paymentIntent.findUnique({ where: { id } });
     if (!intent || intent.status === 'SUCCESSFUL') return;
+    // D44: a wallet payment that failed or was given back is never booked in the group, whatever a
+    // poll that read the row earlier believes: the wallet got its money back (a late success
+    // after a failure means something else at a real operator, which really collected).
+    if (intent.provider === 'wallet') {
+      const givenBack = await tx.walletEntry.findUnique({
+        where: {
+          type_refType_refId: {
+            type: 'GROUP_PAYMENT_REVERSED',
+            refType: 'PaymentIntent',
+            refId: id,
+          },
+        },
+        select: { id: true },
+      });
+      if (intent.status === 'FAILED' || givenBack) {
+        refused = true;
+        return;
+      }
+    }
     const obligations = await tx.obligation.findMany({
       where: {
         id: { in: intent.obligationIds },
@@ -339,11 +532,11 @@ async function settleSuccessfulPayment(
       },
     });
     if (obligations.length !== intent.obligationIds.length)
-      throw new Error('Payment intent obligations changed');
+      throw new PaymentNotSettleable('Payment intent obligations changed');
     // Each obligation is recorded as paid once: one already settled another way stops here and
     // the payment stays unsettled for a person to refund, never booked a second time.
     if (obligations.some((o) => o.status !== 'DUE'))
-      throw new Error('Payment intent covers an obligation that is no longer due');
+      throw new PaymentNotSettleable('Payment intent covers an obligation that is no longer due');
     const currentPending = await tx.paymentIntent.findMany({
       where: {
         groupId: intent.groupId,
@@ -355,7 +548,7 @@ async function settleSuccessfulPayment(
       select: { id: true },
     });
     if (currentPending.length > 0)
-      throw new Error('Obligation is covered by another pending payment');
+      throw new PaymentNotSettleable('Obligation is covered by another pending payment');
     const feeInfo =
       providerResult.fee === undefined
         ? {
@@ -426,25 +619,20 @@ async function settleSuccessfulPayment(
     )) {
       await markLoanRepaidWhenClear(tx, loanId);
     }
-    const beneficiaries = new Set(
-      obligations.flatMap((obligation) =>
-        obligation.kind === 'CONTRIBUTION' && obligation.round?.beneficiaryMembershipId
-          ? [
-              {
-                membershipId: obligation.round.beneficiaryMembershipId,
-                roundId: obligation.roundId,
-              },
-            ]
-          : [],
-      ),
-    );
-    for (const beneficiary of beneficiaries) {
-      await settleDueDebts(tx, {
-        groupId: intent.groupId,
-        membershipId: beneficiary.membershipId,
-        roundId: beneficiary.roundId,
-        now,
-      });
+    // R5.3: whenever a payable is credited, its owner's due debts are taken from it, oldest first:
+    // a round's beneficiary, and a leaver credited by a shortfall share (R12.3 step 3).
+    const credited = new Map<string, string | null>();
+    for (const obligation of obligations) {
+      if (obligation.kind === 'CONTRIBUTION' && obligation.round?.beneficiaryMembershipId)
+        credited.set(obligation.round.beneficiaryMembershipId, obligation.roundId);
+      else if (obligation.kind === 'SHORTFALL_SHARE' && obligation.creditorMembershipId)
+        credited.set(
+          obligation.creditorMembershipId,
+          credited.get(obligation.creditorMembershipId) ?? null,
+        );
+    }
+    for (const [membershipId, roundId] of credited) {
+      await settleDueDebts(tx, { groupId: intent.groupId, membershipId, roundId, now });
     }
     await tx.paymentIntent.update({
       where: { id },
@@ -458,6 +646,8 @@ async function settleSuccessfulPayment(
       },
     });
   });
+  // The card of a payment that was given back says so (reverseWalletPayment), never "confirmed".
+  if (refused) return;
   const action = await db.pendingAction.findFirst({
     where: { resultRef: id, status: 'CONFIRMED' },
     select: { id: true },
@@ -519,7 +709,7 @@ function pricedPartsOf(stored: unknown): Map<string, { amount: number; feeCharge
 
 /** What the member owes in the group today, oldest first: the choices of a payment (spec 2.6). */
 export async function listMyDues(userId: string, groupId: string, db: Db = getPrisma()) {
-  const access = await authorizeGroup(userId, groupId, 'group.payments.create', db);
+  const access = await authorizeGroup(userId, groupId, 'group.payments.owed', db);
   const rows = await db.obligation.findMany({
     where: { groupId, membershipId: access.membership.id, status: 'DUE' },
     orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
@@ -550,7 +740,7 @@ export async function requestPayment(
   obligationIds: string[],
   origin: ActionOrigin = 'UI',
 ) {
-  await authorizeGroup(actor.userId, groupId, 'group.payments.create');
+  await authorizeGroup(actor.userId, groupId, 'group.payments.owed');
   return createPendingAction({
     userId: actor.userId,
     groupId,

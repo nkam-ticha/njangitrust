@@ -4,6 +4,7 @@ import {
   loanEligibility,
   loanLimit,
   loanQuote as calculateLoanQuote,
+  loanRequestExpiryCutoff,
   roundDates,
   summarizeBalances,
   type FeeSchedule,
@@ -319,8 +320,11 @@ export async function applyLoanDecision(
   quote?: Extract<Awaited<ReturnType<typeof getLoanQuote>>, { ok: true }>,
 ) {
   if (decision === 'approve' && !quote) throw loanError('LOAN_UNAVAILABLE');
-  const decided = await tx.loan.update({
-    where: { id: loanId },
+  // A request is decided once: the claim below only succeeds while it is still REQUESTED, so an
+  // approval and a rejection confirmed together cannot both land (an approved loan would keep
+  // installments while the loan reads REJECTED).
+  const claimed = await tx.loan.updateMany({
+    where: { id: loanId, status: 'REQUESTED' },
     data: {
       status: decision === 'approve' ? 'APPROVED' : 'REJECTED',
       decisionReason: reason.trim(),
@@ -335,6 +339,8 @@ export async function applyLoanDecision(
         : {}),
     },
   });
+  if (claimed.count !== 1) throw loanError('LOAN_NOT_PENDING');
+  const decided = await tx.loan.findUniqueOrThrow({ where: { id: loanId } });
   if (decision !== 'approve' || !quote) return decided;
 
   const existing = await tx.obligation.count({ where: { loanId, kind: 'LOAN_INSTALLMENT' } });
@@ -396,6 +402,28 @@ export async function applyLoanDecision(
   });
   if (planned.length > 0) await tx.obligation.createMany({ data: planned });
   return decided;
+}
+
+/**
+ * R7.4, LOA-03: a request that nobody decided within 72 hours expires. Until then it counts as an
+ * active loan (R7.1), so without this the member could never ask again, and neither approval nor
+ * rejection is possible any more. An admin's own request is left to its ADMIN_LOAN vote, whatever
+ * its window (a vote that passes after the request expired could not be applied). Returns how many
+ * requests expired.
+ */
+export async function expireStaleLoanRequests(
+  now: Date = clock.now(),
+  db: Db = getPrisma(),
+): Promise<number> {
+  const expired = await db.loan.updateMany({
+    where: {
+      status: 'REQUESTED',
+      membership: { role: { not: 'ADMIN' } },
+      createdAt: { lte: loanRequestExpiryCutoff(now) },
+    },
+    data: { status: 'EXPIRED', decidedAt: now },
+  });
+  return expired.count;
 }
 
 /** ADMIN_LOAN votes are the only valid path for an admin's own loan (R7.4). */

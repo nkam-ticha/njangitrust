@@ -5,6 +5,7 @@ import {
   canStartCycle,
   computeBalances,
   MIN_MEMBERS_TO_START,
+  outstandingDebtOf,
   payableAccount,
   summarizeBalances,
   type RotationMode,
@@ -150,7 +151,10 @@ export async function readCycleSummary(
     // ledger says the member owes the fund, so a debt held only in the ledger is not shown as 0.
     const receivable = summarizeBalances(computeBalances(await readChain(db, groupId)))
       .receivableByMember[me];
-    owed = Math.max(total._sum.amount ?? 0, Math.max(0, receivable ?? 0));
+    owed = outstandingDebtOf({
+      unpaidObligations: total._sum.amount ?? 0,
+      receivable: receivable ?? 0,
+    });
   }
   return {
     ...base,

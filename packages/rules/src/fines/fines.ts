@@ -14,7 +14,24 @@ export interface RoundStanding {
     status: ObligationStatus;
     /** R3.5: a PaymentIntent created before dueAt is still in progress. */
     onTimeIntentInProgress: boolean;
+    /** R3.5: how a paid obligation was paid (false: its payment started at or after dueAt). */
+    onTime?: boolean | null;
   }[];
+}
+
+/**
+ * R6.1, R3.5: was the obligation unpaid at its dueAt? Still DUE, or paid by a payment that started
+ * at or after dueAt (`onTime` false): the scan that assesses fines runs a few minutes after dueAt,
+ * so a member who paid in between was still late and does not escape the fine. A payment made
+ * on time (`onTime` true) or settled without a payment request (`onTime` unknown) was not late.
+ */
+export function wasUnpaidAtDueAt(o: {
+  status: ObligationStatus;
+  onTime?: boolean | null;
+}): boolean {
+  return (
+    o.status === 'DUE' || ((o.status === 'PAID' || o.status === 'SETTLED') && o.onTime === false)
+  );
 }
 
 /**
@@ -28,7 +45,7 @@ export function roundLateFines(input: {
   assertNonNegativeFcfa(input.lateFine, 'lateFine');
   if (input.lateFine === 0) return [];
   return input.members
-    .filter((m) => m.obligations.some((o) => o.status === 'DUE' && !o.onTimeIntentInProgress))
+    .filter((m) => m.obligations.some((o) => wasUnpaidAtDueAt(o) && !o.onTimeIntentInProgress))
     .map((m) => ({ membershipId: m.membershipId, amount: input.lateFine }));
 }
 
@@ -46,6 +63,8 @@ export function installmentFine(input: {
     dueAt: Date;
     status: ObligationStatus;
     onTimeIntentInProgress: boolean;
+    /** R3.5: false when it was paid by a payment that started at or after dueAt. */
+    onTime?: boolean | null;
   };
   borrowerIsRoundBeneficiary: boolean;
   /** The borrower's locked payout for this round (their payable credits for it). */
@@ -58,7 +77,7 @@ export function installmentFine(input: {
       reason: 'FINES_OFF' | 'PAID' | 'PAYMENT_IN_PROGRESS' | 'COVERED_BY_LOCKED_PAYOUT';
     } {
   assertNonNegativeFcfa(input.lateFine, 'lateFine');
-  if (input.installment.status !== 'DUE') return { fined: false, reason: 'PAID' };
+  if (!wasUnpaidAtDueAt(input.installment)) return { fined: false, reason: 'PAID' };
   if (input.installment.onTimeIntentInProgress)
     return { fined: false, reason: 'PAYMENT_IN_PROGRESS' };
   if (input.lateFine === 0) return { fined: false, reason: 'FINES_OFF' };

@@ -15,6 +15,7 @@ import { getPrisma } from '../../lib/prisma';
 import { registerJob, registerRepeatable } from '../../jobs/registry';
 import { lockGroup } from '../../permissions';
 import { appendLedgerEntry, ledgerHead } from '../ledger';
+import { settleDueDebts } from '../payouts/payouts.settlement';
 
 function eventText(event: { event: string; roundNumber: number }) {
   return event.event === 'BIDS_PUBLISHED'
@@ -190,6 +191,13 @@ async function closeBiddingOnce(roundId: string, now: Date): Promise<boolean> {
         descriptionEn: `Pot assigned, round ${round.number}`,
         metadata: { beneficiaryMembershipId, amount: pot },
         postings: potAssignedPostings({ roundId: round.id, beneficiaryMembershipId, amount: pot }),
+      });
+      // R5.3: the winner's payable was credited (locked or not): their due debts come out of it.
+      await settleDueDebts(tx, {
+        groupId: round.groupId,
+        membershipId: beneficiaryMembershipId,
+        roundId: round.id,
+        now,
       });
     }
     return true;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { absenceFines, installmentFine, roundLateFines } from './fines';
+import { absenceFines, installmentFine, roundLateFines, wasUnpaidAtDueAt } from './fines';
 
 const dueAt = new Date('2026-11-27T17:00:00.000Z');
 const due = { status: 'DUE' as const, onTimeIntentInProgress: false };
@@ -149,5 +149,70 @@ describe('absence fines (R6.3)', () => {
         attendance: [{ membershipId: 'M2', present: false, excuseSentAt: null }],
       }),
     ).toEqual([]);
+  });
+});
+
+describe('a payment made after dueAt is still late, whenever the fine scan runs (R6.1, R3.5)', () => {
+  it('knows what was unpaid at dueAt: still due, or paid by a payment that started late', () => {
+    expect(wasUnpaidAtDueAt({ status: 'DUE' })).toBe(true);
+    expect(wasUnpaidAtDueAt({ status: 'PAID', onTime: false })).toBe(true);
+    expect(wasUnpaidAtDueAt({ status: 'PAID', onTime: true })).toBe(false);
+    expect(wasUnpaidAtDueAt({ status: 'PAID', onTime: null })).toBe(false);
+    expect(wasUnpaidAtDueAt({ status: 'PAID' })).toBe(false);
+    expect(wasUnpaidAtDueAt({ status: 'CANCELLED', onTime: false })).toBe(false);
+  });
+
+  it('fines a member who paid between dueAt and the scan, but not one who paid on time', () => {
+    expect(
+      roundLateFines({
+        lateFine: 1_000,
+        members: [
+          {
+            membershipId: 'late',
+            obligations: [
+              {
+                kind: 'CONTRIBUTION',
+                status: 'PAID',
+                onTimeIntentInProgress: false,
+                onTime: false,
+              },
+              { kind: 'SOLIDARITY', status: 'PAID', onTimeIntentInProgress: false, onTime: false },
+            ],
+          },
+          {
+            membershipId: 'punctual',
+            obligations: [
+              { kind: 'CONTRIBUTION', status: 'PAID', onTimeIntentInProgress: false, onTime: true },
+            ],
+          },
+        ],
+      }),
+    ).toEqual([{ membershipId: 'late', amount: 1_000 }]);
+  });
+
+  it('fines an installment paid after its dueAt, unless the locked payout covers it', () => {
+    const lateInstallment = {
+      id: 'i1',
+      amount: 16_750,
+      dueAt,
+      status: 'PAID' as const,
+      onTimeIntentInProgress: false,
+      onTime: false,
+    };
+    const args = { lateFine: 1_000, installment: lateInstallment, otherDueDebts: [] };
+    expect(
+      installmentFine({ ...args, borrowerIsRoundBeneficiary: false, lockedPayout: 0 }),
+    ).toEqual({ fined: true, amount: 1_000 });
+    expect(
+      installmentFine({ ...args, borrowerIsRoundBeneficiary: true, lockedPayout: 89_181 }),
+    ).toEqual({ fined: false, reason: 'COVERED_BY_LOCKED_PAYOUT' });
+    expect(
+      installmentFine({
+        ...args,
+        installment: { ...lateInstallment, onTime: true },
+        borrowerIsRoundBeneficiary: false,
+        lockedPayout: 0,
+      }),
+    ).toEqual({ fined: false, reason: 'PAID' });
   });
 });

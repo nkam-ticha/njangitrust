@@ -18,6 +18,7 @@ import {
   lockedPayoutCredits,
   payableAccount,
   resolveFee,
+  sumFcfa,
   validateWithdrawal,
   withdrawalSentPostings,
 } from '@njangi/rules';
@@ -26,11 +27,21 @@ import { getEnv } from '../../config/env';
 import { clock } from '../../lib/clock';
 import { getPrisma, type Db, type Prisma } from '../../lib/prisma';
 import { ui } from '../../lib/texts';
-import { authorizeGroup, type AuthActor } from '../../permissions';
+import { authorizeGroup, lockGroup, type AuthActor } from '../../permissions';
 import { appendLedgerEntry } from '../ledger';
 import { sealClawbackReleases } from '../ledger/ledger.correction';
 import { completePendingAction, createPendingAction, type ActionOrigin } from '../pending-actions';
-import { getPaymentProvider, isSendClaim, providerRefused, sendClaim } from '../providers';
+import {
+  getProviderFor,
+  groupMoneyProviderName,
+  isSendClaim,
+  providerRefused,
+  sendClaim,
+  settlesAtOnce,
+} from '../providers';
+import { payoutBooked, walletPayoutRef } from '../wallet';
+import { flagForPerson, lateCompleteDisbursement } from './withdrawals.late';
+import { walletTexts } from '@njangi/shared/i18n/server/wallet';
 import { dispatchJob } from '../../jobs/dispatch';
 import { settleDueDebts } from './payouts.settlement';
 import { payoutError } from './payouts.errors';
@@ -300,10 +311,14 @@ export async function withdrawalPreview(
     amount: formatXAF(loaded.withdrawal.amount, input.lang),
   });
   const feeLine = ui((copy) => copy.withdraw.fee);
-  const destination = ui((copy) => copy.withdraw.to, {
-    operator: loaded.number.operator === 'ORANGE' ? 'Orange' : 'MTN',
-    number: maskNumber(loaded.number.number),
-  });
+  // D44: in wallet mode the money goes into the member's wallet, not to the number.
+  const destination =
+    getEnv().GROUP_FUNDS === 'wallet'
+      ? walletTexts.withdrawToWallet
+      : ui((copy) => copy.withdraw.to, {
+          operator: loaded.number.operator === 'ORANGE' ? 'Orange' : 'MTN',
+          number: maskNumber(loaded.number.number),
+        });
   return {
     ...loaded,
     preview: {
@@ -312,7 +327,7 @@ export async function withdrawalPreview(
         { label: act, amount: loaded.withdrawal.amount },
         { label: feeLine, amount: loaded.withdrawal.feeEstimate },
       ],
-      total: loaded.withdrawal.amount + loaded.withdrawal.feeEstimate,
+      total: sumFcfa([loaded.withdrawal.amount, loaded.withdrawal.feeEstimate]),
       notes: [destination],
       confirmLabel: button,
     },
@@ -339,7 +354,7 @@ export async function createWithdrawal(
       amount: input.amount,
       feeEstimated: input.feeEstimated,
       phoneSnapshot: input.phone,
-      provider: getEnv().PAYMENT_PROVIDER,
+      provider: groupMoneyProviderName(),
       status: 'CREATED',
     },
   });
@@ -386,7 +401,7 @@ export async function createLoanDisbursement(
       amount: input.principal,
       feeEstimated: input.feeEstimated,
       phoneSnapshot: input.phone,
-      provider: getEnv().PAYMENT_PROVIDER,
+      provider: groupMoneyProviderName(),
       status: 'CREATED',
     },
   });
@@ -413,6 +428,26 @@ export async function createLoanDisbursement(
   return disbursement;
 }
 
+/**
+ * Hands a recorded send to the provider. D44: one that settles at once (the wallet) is sent right
+ * here, in the request that recorded it, so the member sees it done; any other goes to the job.
+ */
+export async function sendDisbursementNow(id: string): Promise<void> {
+  const row = await getPrisma().disbursement.findUnique({
+    where: { id },
+    select: { provider: true },
+  });
+  if (row && settlesAtOnce(row.provider)) {
+    await submitDisbursement(id);
+    return;
+  }
+  await dispatchJob(
+    'disbursements.submit',
+    { disbursementId: id },
+    { jobId: `disbursement-submit-${id}` },
+  );
+}
+
 export async function submitDisbursement(id: string): Promise<void> {
   const db = getPrisma();
   const row = await db.disbursement.findUnique({ where: { id } });
@@ -426,7 +461,8 @@ export async function submitDisbursement(id: string): Promise<void> {
   });
   if (claimed.count !== 1) return;
   try {
-    const started = await getPaymentProvider().disburse({
+    // D44, rule 8: the row's own provider, never the configured one.
+    const started = await getProviderFor(row.provider).disburse({
       amount: row.amount,
       phone: row.phoneSnapshot,
       externalRef: row.id,
@@ -436,6 +472,9 @@ export async function submitDisbursement(id: string): Promise<void> {
       where: { id, providerRef: claim },
       data: { providerRef: started.providerRef, status: 'PENDING' },
     });
+    // D44: the wallet and the simulator confirm at once, so the status is checked in this request;
+    // the scheduled poll stays as the safety net.
+    if (settlesAtOnce(row.provider)) await pollDisbursement(id);
     await scheduleDisbursementPoll(id, 5_000);
   } catch (error) {
     if (providerRefused(error)) {
@@ -451,13 +490,219 @@ export async function submitDisbursement(id: string): Promise<void> {
   }
 }
 
+/**
+ * A send recorded in the ledger (its money already left the payable, D18.1) but never handed to the
+ * operator, because the server stopped after the commit: the member would wait for ever and the
+ * group could not close. Sent now, once: `submitDisbursement` claims the row first, so a run that
+ * overlaps the normal one, or a second recovery, never sends it twice (rule 8). Withdrawals, loans
+ * and solidarity payouts alike; only rows older than two minutes are taken.
+ */
+export async function recoverUnsentDisbursements(
+  now: Date = clock.now(),
+  options: { limit?: number; groupId?: string } = {},
+): Promise<number> {
+  const db = getPrisma();
+  const limit = options.limit ?? 50;
+  const inGroup = options.groupId ? { groupId: options.groupId } : {};
+  const stale = await db.disbursement.findMany({
+    where: {
+      status: 'CREATED',
+      providerRef: null,
+      createdAt: { lt: new Date(now.getTime() - 2 * 60_000) },
+      // A wallet row is the exception to "a closed group takes no new activity" (D28): its money
+      // moves between the group and the member's wallet and must never be left half done.
+      OR: [{ provider: 'wallet' }, { group: { status: { not: 'CLOSED' } } }],
+      ...inGroup,
+    },
+    select: { id: true },
+    orderBy: { createdAt: 'asc' },
+    take: limit,
+  });
+  for (const { id } of stale) await submitDisbursement(id);
+  // D44, rule 8: a wallet payout left with a claim, or PENDING with its credit booked and nobody
+  // polling it, is resolved from the wallet ledger; closed groups included (M4).
+  const left = await db.disbursement.findMany({
+    where: {
+      provider: 'wallet',
+      OR: [
+        {
+          status: 'CREATED',
+          providerRef: { startsWith: 'claim:' },
+          updatedAt: { lt: new Date(now.getTime() - WALLET_CLAIM_GRACE_MS) },
+        },
+        { status: 'PENDING', updatedAt: { lt: new Date(now.getTime() - WALLET_QUIET_MS) } },
+      ],
+      ...inGroup,
+    },
+    select: { id: true },
+    orderBy: { createdAt: 'asc' },
+    take: limit,
+  });
+  for (const { id } of left) await pollDisbursement(id);
+  return stale.length + left.length;
+}
+
+/** How long a claim may sit before a wallet payout stops assuming its sender is still running. */
+const WALLET_CLAIM_GRACE_MS = 60_000;
+/** A wallet payout quiet for this long is not being worked on by a request any more. */
+const WALLET_QUIET_MS = 3 * 60_000;
+
+/**
+ * D44, rule 8: a wallet payout left with a claim is KNOWN from the wallet ledger (our own
+ * database). Booked: the reference is set and the send completes as usual. Not booked: nothing was
+ * credited (the booking is one transaction), so the claim is released and the same idempotent call
+ * is made again. Both updates are guarded on the claim value, so two pollers cannot both act.
+ * Returns true when the row was resolved and polling should go on.
+ */
+async function resolveWalletClaim(
+  id: string,
+  row: { providerRef: string | null; updatedAt: Date },
+): Promise<boolean> {
+  if (!row.providerRef || clock.nowMs() - row.updatedAt.getTime() < WALLET_CLAIM_GRACE_MS)
+    return false;
+  const db = getPrisma();
+  if (await payoutBooked(id)) {
+    const set = await db.disbursement.updateMany({
+      where: { id, status: 'CREATED', providerRef: row.providerRef },
+      data: { providerRef: walletPayoutRef(id), status: 'PENDING' },
+    });
+    return set.count === 1;
+  }
+  const released = await db.disbursement.updateMany({
+    where: { id, status: 'CREATED', providerRef: row.providerRef },
+    data: { providerRef: null },
+  });
+  if (released.count === 1) await submitDisbursement(id);
+  return false;
+}
+
+/**
+ * Owner decision, 29 Nov: a disbursement returned as FAILED that the provider later reports
+ * SUCCESSFUL was really paid, so the late success is the truth (lateCompleteDisbursement, exactly
+ * once). Only a real provider reference can say so: a claim never reached the provider. A wallet
+ * payout is never returned once credited (payIntoWallet and returnFailedDisbursement both refuse),
+ * so none is checked.
+ */
+async function verifyLateSuccess(row: {
+  id: string;
+  provider: string;
+  providerRef: string | null;
+  settledAt: Date | null;
+  updatedAt: Date | null;
+}): Promise<void> {
+  if (!row.providerRef || isSendClaim(row.providerRef) || row.provider === 'wallet') return;
+  try {
+    const status = await getProviderFor(row.provider).getDisbursementStatus(row.providerRef);
+    if (status.status === 'SUCCESSFUL') await lateCompleteDisbursement(row.id, status.fee);
+    // FAILED is its final word. Anything else, or no answer, is asked again (M3).
+    else if (status.status !== 'FAILED') await recheckLater(row);
+  } catch (error) {
+    log.warn(
+      { disbursementId: row.id, errorName: error instanceof Error ? error.name : 'Error' },
+      'late success check failed',
+    );
+    await recheckLater(row);
+  }
+}
+
+/**
+ * M2, rule 8: before an approved loan is sent AGAIN, the returned send is asked about. SUCCESSFUL:
+ * it was paid after all, so it is booked (lateCompleteDisbursement) and the loan is not sent again.
+ * FAILED: sending again is safe. Anything else, or no answer, waits: a loan is never paid twice.
+ */
+export async function askBeforeResending(
+  disbursementId: string,
+): Promise<'late' | 'wait' | 'retry'> {
+  const row = await getPrisma().disbursement.findUnique({
+    where: { id: disbursementId },
+    select: {
+      id: true,
+      groupId: true,
+      purpose: true,
+      status: true,
+      provider: true,
+      providerRef: true,
+      settledAt: true,
+      updatedAt: true,
+    },
+  });
+  if (
+    !row ||
+    row.status !== 'FAILED' ||
+    !row.providerRef ||
+    isSendClaim(row.providerRef) ||
+    row.provider === 'wallet'
+  )
+    return 'retry';
+  // LOW-3: not before the verification poll (60 minutes after the return) has had its turn and a
+  // margin: 2 hours. The hourly scan would otherwise send the loan again before it is asked.
+  const age = clock.nowMs() - (row.settledAt ?? row.updatedAt).getTime();
+  if (age < RESEND_AFTER_MS) return 'wait';
+  let answer: 'SUCCESSFUL' | 'FAILED' | 'unknown' = 'unknown';
+  try {
+    const status = await getProviderFor(row.provider).getDisbursementStatus(row.providerRef);
+    if (status.status === 'SUCCESSFUL') {
+      await lateCompleteDisbursement(row.id, status.fee);
+      return 'late';
+    }
+    if (status.status === 'FAILED') answer = 'FAILED';
+  } catch (error) {
+    log.warn(
+      { disbursementId: row.id, errorName: error instanceof Error ? error.name : 'Error' },
+      'the returned send could not be asked about; the loan waits',
+    );
+  }
+  if (answer === 'FAILED') return 'retry';
+  // After about 3 days of silence the loan is left to a person, once.
+  if (age >= LATE_CHECK_SPAN_MS) await flagForPerson(row, 'RESEND_BLOCKED');
+  return 'wait';
+}
+
+/** A returned loan send is asked about, and the loan not sent again, until it is this old (LOW-3). */
+const RESEND_AFTER_MS = 2 * 60 * 60_000;
+
+/** M3: the verification of a returned send is repeated every 24 hours for about 3 days, then dropped. */
+const LATE_CHECK_SPAN_MS = 72 * 60 * 60_000;
+
+async function recheckLater(row: {
+  id: string;
+  settledAt: Date | null;
+  updatedAt: Date | null;
+}): Promise<void> {
+  // LOW-6: the return's time, else the row's last change; without either there is nothing to
+  // measure a span from, and asking again for ever is worse than stopping.
+  const since = row.settledAt ?? row.updatedAt;
+  if (!since) {
+    log.error({ disbursementId: row.id }, 'late success check stopped: the row has no date');
+    return;
+  }
+  const age = clock.nowMs() - since.getTime();
+  if (age >= LATE_CHECK_SPAN_MS) {
+    log.error(
+      { disbursementId: row.id },
+      'late success check gave up: the provider never answered',
+    );
+    return;
+  }
+  await scheduleDisbursementPoll(row.id, 24 * 60 * 60_000);
+}
+
 export async function pollDisbursement(id: string): Promise<void> {
   const db = getPrisma();
-  const row = await db.disbursement.findUnique({ where: { id } });
+  let row = await db.disbursement.findUnique({ where: { id } });
+  if (row?.status === 'FAILED') {
+    await verifyLateSuccess(row);
+    return;
+  }
   if (!row || !['CREATED', 'PENDING', 'EXPIRED'].includes(row.status)) return;
   if (!row.providerRef) {
     await submitDisbursement(id);
     return;
+  }
+  if (isSendClaim(row.providerRef) && row.provider === 'wallet') {
+    if (!(await resolveWalletClaim(id, row))) return;
+    row = await db.disbursement.findUnique({ where: { id } });
+    if (!row || row.status !== 'PENDING' || !row.providerRef) return;
   }
   if (isSendClaim(row.providerRef)) {
     // Sent, answer lost: the money stays in flight (never sent twice) until a manual check.
@@ -468,10 +713,10 @@ export async function pollDisbursement(id: string): Promise<void> {
     return;
   }
   let providerStatus: Awaited<
-    ReturnType<ReturnType<typeof getPaymentProvider>['getDisbursementStatus']>
+    ReturnType<ReturnType<typeof getProviderFor>['getDisbursementStatus']>
   >;
   try {
-    providerStatus = await getPaymentProvider().getDisbursementStatus(row.providerRef);
+    providerStatus = await getProviderFor(row.provider).getDisbursementStatus(row.providerRef);
   } catch (error) {
     log.warn(
       { disbursementId: id, errorName: error instanceof Error ? error.name : 'Error' },
@@ -503,7 +748,12 @@ export async function pollDisbursement(id: string): Promise<void> {
 async function completeDisbursement(id: string, providerFee?: number) {
   const db = getPrisma();
   const now = clock.now();
+  const head = await db.disbursement.findUnique({ where: { id }, select: { groupId: true } });
+  if (!head) return;
   const amount = await db.$transaction(async (tx) => {
+    // Lock order of every writer of a send: the group, then the row (LOW-2).
+    await lockGroup(tx, head.groupId, 'update');
+    await tx.$queryRaw`SELECT "id" FROM "Disbursement" WHERE "id" = ${id}::uuid FOR UPDATE`;
     const row = await tx.disbursement.findUnique({ where: { id }, include: { loan: true } });
     if (!row || row.status === 'SUCCESSFUL') return null;
     const fee = resolveFee({
@@ -511,7 +761,7 @@ async function completeDisbursement(id: string, providerFee?: number) {
       schedule: feeSchedule(),
       kind: 'DISBURSEMENT',
       // A solidarity send's fee was estimated on the voted amount, which includes it.
-      amount: row.purpose === 'SOLIDARITY' ? row.amount + row.feeEstimated : row.amount,
+      amount: row.purpose === 'SOLIDARITY' ? sumFcfa([row.amount, row.feeEstimated]) : row.amount,
     });
     const changed = await tx.disbursement.updateMany({
       where: { id, status: { in: ['CREATED', 'PENDING', 'EXPIRED'] } },
@@ -573,12 +823,29 @@ async function completeDisbursement(id: string, providerFee?: number) {
     });
 }
 
-async function returnFailedDisbursement(id: string) {
+export async function returnFailedDisbursement(id: string) {
   const db = getPrisma();
   const now = clock.now();
+  const head = await db.disbursement.findUnique({ where: { id }, select: { groupId: true } });
+  if (!head) return null;
   const returned = await db.$transaction(async (tx) => {
+    // Lock order of every writer of a send: the group, then the row.
+    await lockGroup(tx, head.groupId, 'update');
+    await tx.$queryRaw`SELECT "id" FROM "Disbursement" WHERE "id" = ${id}::uuid FOR UPDATE`;
     const row = await tx.disbursement.findUnique({ where: { id }, include: { loan: true } });
     if (!row || row.status === 'FAILED') return null;
+    // D44: a wallet payout that was credited is never returned to the group: the member has the
+    // money, and a failure reported from a poll that read the row earlier is stale.
+    if (
+      row.provider === 'wallet' &&
+      (await tx.walletEntry.findUnique({
+        where: {
+          type_refType_refId: { type: 'GROUP_PAYOUT', refType: 'Disbursement', refId: id },
+        },
+        select: { id: true },
+      }))
+    )
+      return null;
     const changed = await tx.disbursement.updateMany({
       where: { id, status: { in: ['CREATED', 'PENDING', 'EXPIRED'] } },
       data: { status: 'FAILED', settledAt: now },
@@ -630,6 +897,9 @@ async function returnFailedDisbursement(id: string) {
     return row;
   });
   if (!returned) return;
+  // One check later: a provider that failed a send may confirm it afterwards (lateCompleteDisbursement).
+  if (returned.providerRef && !isSendClaim(returned.providerRef) && returned.provider !== 'wallet')
+    await scheduleDisbursementPoll(id, 60 * 60_000);
   const action = await db.pendingAction.findFirst({
     where: { resultRef: id, status: 'CONFIRMED' },
     select: { id: true },
@@ -657,13 +927,22 @@ export async function recordDisbursementRefund(input: {
 }): Promise<{ alreadyRecorded: boolean }> {
   const db = getPrisma();
   const now = clock.now();
+  const head = await db.disbursement.findUnique({
+    where: { id: input.disbursementId },
+    select: { groupId: true },
+  });
+  if (!head) throw payoutError('ACTION_NOT_AVAILABLE');
   return db.$transaction(async (tx) => {
+    await lockGroup(tx, head.groupId, 'update');
     await tx.$queryRaw`SELECT "id" FROM "Disbursement" WHERE "id" = ${input.disbursementId}::uuid FOR UPDATE`;
     const row = await tx.disbursement.findUnique({
       where: { id: input.disbursementId },
       include: { loan: true, solidarityRequest: true },
     });
     if (!row) throw payoutError('ACTION_NOT_AVAILABLE');
+    // D44: a wallet payout already sits in the member's wallet; an operator refund would book the
+    // money a second time. It is refused for wallet rows.
+    if (row.provider === 'wallet') throw payoutError('ACTION_NOT_AVAILABLE');
     const prior = await tx.ledgerTransaction.findFirst({
       where: {
         groupId: row.groupId,
@@ -681,15 +960,6 @@ export async function recordDisbursementRefund(input: {
     if (row.status !== 'SUCCESSFUL' || row.feeActual === null)
       throw payoutError('ACTION_NOT_AVAILABLE');
     if (input.feeKept > row.feeActual) throw payoutError('INVALID_AMOUNT');
-    const sent = await tx.ledgerTransaction.findFirst({
-      where: {
-        groupId: row.groupId,
-        refType: 'Disbursement',
-        refId: row.id,
-        type: 'DISBURSEMENT_SENT',
-      },
-      include: { postings: true },
-    });
     const completed = await tx.ledgerTransaction.findFirst({
       where: {
         groupId: row.groupId,
@@ -699,7 +969,30 @@ export async function recordDisbursementRefund(input: {
       },
       include: { postings: true },
     });
+    // A send confirmed late has two sends under one disbursement (the first was returned): the one
+    // to refund is the send whose in-flight account the completion closed.
+    const inFlight = completed?.postings.find((p) =>
+      p.account.startsWith('inflight:disbursement:'),
+    );
+    const sent = inFlight
+      ? (
+          await tx.ledgerTransaction.findMany({
+            where: {
+              groupId: row.groupId,
+              refType: 'Disbursement',
+              refId: row.id,
+              type: 'DISBURSEMENT_SENT',
+            },
+            include: { postings: true },
+            orderBy: { seq: 'desc' },
+          })
+        ).find((entry) => entry.postings.some((p) => p.account === inFlight.account))
+      : undefined;
     if (!sent || !completed) throw payoutError('ACTION_NOT_AVAILABLE');
+    // A send confirmed late that left a debt has no refund: the debt is booked against the member
+    // and a refund would credit the source for money it never gave (an operator decides by hand).
+    if (Number((sent.metadata as { lateDebt?: unknown }).lateDebt) > 0)
+      throw payoutError('ACTION_NOT_AVAILABLE');
 
     let paidBack = 0;
     let installmentIds: string[] = [];
@@ -764,6 +1057,10 @@ export async function recordDisbursementRefund(input: {
         data: { status: 'CANCELLED' },
       });
       await tx.loan.update({ where: { id: row.loan.id }, data: { status: 'REFUNDED' } });
+      // Q2, R5.3: the installments already repaid were credited back to the payable: the member's
+      // due debts are taken from it like from any credit.
+      if (paidBack > 0)
+        await settleDueDebts(tx, { groupId: row.groupId, membershipId: row.membershipId, now });
     } else if (row.purpose === 'SOLIDARITY') {
       await tx.solidarityRequest.updateMany({
         where: { disbursementId: row.id, status: 'PAID' },

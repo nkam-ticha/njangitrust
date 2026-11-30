@@ -29,6 +29,15 @@ export interface CycleCloseFacts {
   members: readonly CycleCloseMember[];
 }
 
+/**
+ * D40.1, R7.8: what a member still owes at the close: the larger of their unpaid obligations and the
+ * receivable the ledger holds for them (a loan's balance may sit in either). One definition for the
+ * close and for what the member sees of it, so a debt held only in the ledger is never shown as 0.
+ */
+export function outstandingDebtOf(input: { unpaidObligations: Fcfa; receivable: Fcfa }): Fcfa {
+  return Math.max(Math.max(0, input.unpaidObligations), Math.max(0, input.receivable));
+}
+
 function inRotationOrder<T extends { membershipId: string }>(
   rotation: readonly string[],
   items: readonly T[],
@@ -61,7 +70,7 @@ export function cycleCloseCandidates(input: {
     membershipId: m.membershipId,
     // X1: no recorded start (null) counts as cycle 1, as the read side does.
     activeWholeCycle: (m.activeFromCycle ?? 1) <= input.cycleNumber,
-    outstandingDebt: Math.max(m.unpaidObligations, m.receivable),
+    outstandingDebt: outstandingDebtOf(m),
   }));
 }
 

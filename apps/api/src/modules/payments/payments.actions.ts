@@ -1,9 +1,13 @@
+import { validateWalletDebit } from '@njangi/rules';
 import { formatXAF, maskNumber } from '@njangi/shared';
 import { z } from 'zod';
+import { walletTexts } from '@njangi/shared/i18n/server/wallet';
 import { getEnv } from '../../config/env';
 import { authorizeGroup, lockGroup } from '../../permissions';
 import type { ActionContext } from '../pending-actions';
 import { assertSamePreview, defineActionHandler } from '../pending-actions';
+import { groupMoneyProviderName } from '../providers';
+import { insufficientError, walletBalanceOf } from '../wallet';
 import { paymentError } from './payments.errors';
 import { createPaymentIntent, paymentPreview, submitPaymentIntent } from './payments.service';
 
@@ -13,7 +17,7 @@ const args = z.strictObject({
 });
 
 async function preview(ctx: ActionContext, a: z.infer<typeof args>) {
-  const access = await authorizeGroup(ctx.userId, a.groupId, 'group.payments.create', ctx.db);
+  const access = await authorizeGroup(ctx.userId, a.groupId, 'group.payments.owed', ctx.db);
   // While a vote on this member's leaving is open they are settled from the ledger as it stands
   // when it closes: nothing new may start (the vote itself waits for nothing to be in flight).
   const exitVote = await ctx.db.proposal.count({
@@ -25,12 +29,21 @@ async function preview(ctx: ActionContext, a: z.infer<typeof args>) {
     },
   });
   if (exitVote > 0) throw paymentError('PAYMENT_BLOCKED_BY_EXIT_VOTE');
-  return paymentPreview(ctx.db, {
+  const result = await paymentPreview(ctx.db, {
     groupId: a.groupId,
     userId: ctx.userId,
     obligationIds: a.obligationIds,
     lang: ctx.lang,
   });
+  // D44: in wallet mode the payment is taken from the wallet. A short wallet refuses the card with
+  // the shortfall so the app can offer a top-up of exactly that; the balance itself stays out of
+  // the card, so a top-up between the card and the tap never changes it.
+  if (getEnv().GROUP_FUNDS === 'wallet') {
+    const balance = await walletBalanceOf(ctx.db, ctx.userId);
+    const covered = validateWalletDebit({ balance, amount: result.prepared.total });
+    if (!covered.ok && covered.code === 'INSUFFICIENT_BALANCE') throw insufficientError(covered);
+  }
+  return result;
 }
 
 /** The card the member sees and confirms, built from a prepared payment. */
@@ -40,10 +53,12 @@ function card(ctx: ActionContext, result: Awaited<ReturnType<typeof preview>>) {
     lines: result.lines,
     total: result.prepared.total,
     notes: [
-      {
-        fr: `Demande sur ${maskNumber(result.phone)}`,
-        en: `Request to ${maskNumber(result.phone)}`,
-      },
+      getEnv().GROUP_FUNDS === 'wallet'
+        ? walletTexts.payTakenFromWallet
+        : {
+            fr: `Demande sur ${maskNumber(result.phone)}`,
+            en: `Request to ${maskNumber(result.phone)}`,
+          },
     ],
     confirmLabel: {
       fr: `Payer ${formatXAF(result.prepared.total, ctx.lang)}`,
@@ -78,7 +93,7 @@ export const payHandler = defineActionHandler({
       phone: fresh.phone,
       amount: fresh.prepared.total,
       parts: fresh.prepared.parts,
-      provider: getEnv().PAYMENT_PROVIDER,
+      provider: groupMoneyProviderName(),
     });
     ctx.afterCommit(() => submitPaymentIntent(intent.id));
     return { outcome: 'processing', resultRef: intent.id, summary: null };

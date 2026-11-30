@@ -61,6 +61,14 @@ export const requestLoanHandler = defineActionHandler({
   },
 
   async execute(ctx, args) {
+    const membership = await ctx.db.membership.findFirstOrThrow({
+      where: { groupId: args.groupId, userId: ctx.userId },
+      select: { id: true, role: true },
+    });
+    // Two requests confirmed together by one member: the second waits here, then sees the first
+    // as an active loan (R7.1) and is refused, instead of both being recorded.
+    await ctx.db
+      .$queryRaw`SELECT "id" FROM "Membership" WHERE "id" = ${membership.id}::uuid FOR UPDATE`;
     const quote = await getLoanQuote(
       ctx.userId,
       args.groupId,
@@ -69,10 +77,6 @@ export const requestLoanHandler = defineActionHandler({
       ctx.db,
     );
     if (!quote.ok) throw loanError('LOAN_UNAVAILABLE');
-    const membership = await ctx.db.membership.findFirstOrThrow({
-      where: { groupId: args.groupId, userId: ctx.userId },
-      select: { id: true, role: true },
-    });
     const loan = await ctx.db.loan.create({
       data: {
         groupId: args.groupId,

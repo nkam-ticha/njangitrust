@@ -9,6 +9,21 @@ export interface CreditLedgerEntry {
   roundId: string | null;
   metadata: unknown;
   postings: readonly { account: string; amount: number }[];
+  /** The entry's seq, when known: lets a payment that a REVERSAL cancelled be left out. */
+  seq?: number;
+}
+
+/** The seqs that a REVERSAL entry of the list cancelled. */
+export function reversedSeqsOf(
+  entries: readonly { type: string; metadata: unknown }[],
+): Set<number> {
+  const reversed = new Set<number>();
+  for (const entry of entries) {
+    if (entry.type !== 'REVERSAL') continue;
+    const target = (entry.metadata as { reversesSeq?: unknown } | null)?.reversesSeq;
+    if (typeof target === 'number' && Number.isSafeInteger(target)) reversed.add(target);
+  }
+  return reversed;
 }
 
 /**
@@ -28,8 +43,11 @@ export function lockedPayoutCredits(input: {
   potUnlockAt: ReadonlyMap<string, Date>;
 }): PayoutCredit[] {
   const credits: PayoutCredit[] = [];
+  // A payment that a REVERSAL cancelled credits nothing any more: its money was taken back.
+  const reversed = reversedSeqsOf(input.entries);
   for (const entry of input.entries) {
     if (entry.type !== 'PAYMENT_RECEIVED') continue;
+    if (entry.seq !== undefined && reversed.has(entry.seq)) continue;
     const metadata = entry.metadata as { parts?: unknown } | null;
     if (!metadata || !Array.isArray(metadata.parts)) continue;
     for (const value of metadata.parts) {

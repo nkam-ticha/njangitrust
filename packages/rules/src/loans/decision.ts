@@ -22,6 +22,14 @@ export function loanRequestExpiresAt(requestedAt: Date): Date {
   return addHours(requestedAt, LOAN_REQUEST_EXPIRY_HOURS);
 }
 
+/**
+ * R7.4: the latest request time that has expired by `now`: a request made at or before it has gone
+ * 72 hours without a decision (the same test as isLoanRequestExpired, for a scan of many requests).
+ */
+export function loanRequestExpiryCutoff(now: Date): Date {
+  return addHours(now, -LOAN_REQUEST_EXPIRY_HOURS);
+}
+
 /** R7.4: true once a request has gone 72 hours without a decision. */
 export function isLoanRequestExpired(requestedAt: Date, now: Date): boolean {
   return assertDate(now, 'now') >= loanRequestExpiresAt(requestedAt).getTime();

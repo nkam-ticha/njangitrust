@@ -3,6 +3,7 @@ import {
   isLoanRequestExpired,
   loanDecisionPath,
   loanRequestExpiresAt,
+  loanRequestExpiryCutoff,
   validateLoanDecision,
 } from './decision';
 
@@ -18,6 +19,17 @@ describe('loan decisions (R7.4, R1.2)', () => {
     expect(loanRequestExpiresAt(requestedAt)).toEqual(new Date('2026-11-03T10:00:00.000Z'));
     expect(isLoanRequestExpired(requestedAt, new Date('2026-11-03T09:59:59.999Z'))).toBe(false);
     expect(isLoanRequestExpired(requestedAt, new Date('2026-11-03T10:00:00.000Z'))).toBe(true);
+  });
+
+  it('finds, for a scan, the requests that have expired: those made at or before the cutoff', () => {
+    const now = new Date('2026-11-03T10:00:00.000Z');
+    const cutoff = loanRequestExpiryCutoff(now);
+    expect(cutoff).toEqual(requestedAt);
+    // The cutoff and isLoanRequestExpired are the same test, to the millisecond.
+    for (const offset of [-1, 0, 1]) {
+      const at = new Date(cutoff.getTime() + offset);
+      expect(at.getTime() <= cutoff.getTime()).toBe(isLoanRequestExpired(at, now));
+    }
   });
 
   const decision = {
