@@ -18,6 +18,13 @@ type Payment = DataExport['payments'][number];
 type Withdrawal = DataExport['withdrawals'][number];
 type Loan = DataExport['loans'][number];
 
+interface WalletOperation {
+  amount: number;
+  status: 'CREATED' | 'PENDING' | 'SUCCESSFUL' | 'FAILED' | 'EXPIRED';
+  createdAt: Date;
+  settledAt: Date | null;
+}
+
 export interface DataExportSource {
   generatedAt: Date;
   user: {
@@ -70,6 +77,20 @@ export interface DataExportSource {
     occurredAt: Date;
     postings: { account: 'PAYABLE' | 'RECEIVABLE'; amount: number }[];
   }[];
+  wallet: {
+    entries: {
+      seq: number;
+      type: DataExport['wallet']['entries'][number]['type'];
+      /** Signed for the member: money in is positive. */
+      amount: number;
+      occurredAt: Date;
+      descriptionFr: string;
+      descriptionEn: string;
+      groupId: string | null;
+    }[];
+    topUps: WalletOperation[];
+    cashOuts: WalletOperation[];
+  };
   chatMessages: { groupId: string; kind: string; text: string | null; createdAt: Date }[];
   assistantConversations: {
     groupId: string | null;
@@ -93,6 +114,15 @@ const HOUR_MS = 3_600_000;
 /** Per-voter times of a secret vote are never finer than the hour (D32.5). */
 function roundedToHour(date: Date): Date {
   return new Date(Math.floor(date.getTime() / HOUR_MS) * HOUR_MS);
+}
+
+function toWalletOperation(o: WalletOperation) {
+  return {
+    amount: o.amount,
+    status: o.status,
+    createdAt: iso(o.createdAt),
+    settledAt: isoOrNull(o.settledAt),
+  };
 }
 
 /** Call only with the requester's own data. */
@@ -189,6 +219,18 @@ export function toDataExport(source: DataExportSource): DataExport {
       occurredAt: iso(e.occurredAt),
       postings: e.postings.map((p) => ({ account: p.account, amount: p.amount })),
     })),
+    wallet: {
+      entries: source.wallet.entries.map((e) => ({
+        seq: e.seq,
+        type: e.type,
+        amount: e.amount,
+        occurredAt: iso(e.occurredAt),
+        description: { fr: e.descriptionFr, en: e.descriptionEn },
+        groupId: e.groupId,
+      })),
+      topUps: source.wallet.topUps.map(toWalletOperation),
+      cashOuts: source.wallet.cashOuts.map(toWalletOperation),
+    },
     chatMessages: source.chatMessages.map((m) => ({
       groupId: m.groupId,
       kind: m.kind,

@@ -10,6 +10,7 @@ import { disconnectUser } from '../../realtime/emitter';
 import { audit } from '../audit';
 import { createPendingAction, type ActionOrigin } from '../pending-actions';
 import { accountError } from './account.errors';
+import { walletBalanceOf } from '../wallet';
 import { holdsMoney, moneyHeldBy } from './account.money';
 
 type Tx = Prisma.TransactionClient;
@@ -33,7 +34,7 @@ export const ERASED_NUMBER = '+237600000000';
 
 const OPEN = ['CREATED', 'PENDING', 'EXPIRED'] as const;
 /** Cards that start a payment or a send: CONFIRMED while the operator is asked (and until the row exists). */
-const MONEY_CARDS = ['PAY', 'WITHDRAW'];
+const MONEY_CARDS = ['PAY', 'WITHDRAW', 'WALLET_TOP_UP', 'WALLET_CASH_OUT'];
 
 /**
  * Locks what a confirmation locks, in its order (its card, then Group, then Membership), so a
@@ -67,6 +68,8 @@ export async function lockAccountOperations(db: Db, userId: string): Promise<voi
   await db.$queryRaw`SELECT "id" FROM "Membership" WHERE "userId" = ${userId}::uuid ORDER BY "id" FOR UPDATE`;
   // One last look, for a membership that appeared while the member rows were being locked.
   await lockNewGroups();
+  // D44: the wallet last (a top-up or cash-out confirmation locks its card, then the wallet).
+  await db.$queryRaw`SELECT "id" FROM "Wallet" WHERE "userId" = ${userId}::uuid FOR UPDATE`;
 }
 
 /**
@@ -103,6 +106,13 @@ export async function deletionBlocker(db: Db, userId: string): Promise<BlockerCo
     }),
   ]);
   if (intents + sends + requests + cards > 0) return 'DELETE_OPERATION_IN_PROGRESS';
+  // D44: a top-up or cash-out in flight, then money left in the wallet.
+  const [topUps, cashOuts] = await Promise.all([
+    db.walletTopUp.count({ where: { wallet: { userId }, status: { in: [...OPEN] } } }),
+    db.walletCashOut.count({ where: { wallet: { userId }, status: { in: [...OPEN] } } }),
+  ]);
+  if (topUps + cashOuts > 0) return 'DELETE_WALLET_OPERATION_IN_PROGRESS';
+  if ((await walletBalanceOf(db, userId)) > 0) return 'DELETE_WALLET_HAS_MONEY';
   if (holdsMoney(await moneyHeldBy(db, ids))) return 'DELETE_HAS_OBLIGATIONS';
   return null;
 }
@@ -160,6 +170,15 @@ export async function anonymiseAccount(
   });
   await tx.disbursement.updateMany({
     where: { membershipId: { in: ids } },
+    data: { phoneSnapshot: 'deleted' },
+  });
+  // D44, L2: the numbers kept on the wallet's top-ups and cash-outs go the same way.
+  await tx.walletTopUp.updateMany({
+    where: { wallet: { userId } },
+    data: { phoneSnapshot: 'deleted' },
+  });
+  await tx.walletCashOut.updateMany({
+    where: { wallet: { userId } },
     data: { phoneSnapshot: 'deleted' },
   });
   // The name and the keyed phone hash the person was invited with (an invite, a MEMBER_ADD vote).

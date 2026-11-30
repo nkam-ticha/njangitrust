@@ -180,5 +180,13 @@ export async function confirmPendingAction(
   announce(fresh);
   if (outcome.kind === 'refused') throw outcome.error;
   await effects.run();
-  return { action: fresh, data: outcome.result.data ?? null };
+  // D44: an operation that settles at once (the wallet, the simulator) is DONE already when the
+  // effects have run: the member's confirmation answers with that final state. A failure stays
+  // for the app to read from the card (realtime or GET), as for every other operation.
+  let final = fresh;
+  if (outcome.result.outcome === 'processing') {
+    const latest = openAction(await getPrisma().pendingAction.findUniqueOrThrow({ where: { id } }));
+    if (latest.status === 'DONE') final = latest;
+  }
+  return { action: final, data: outcome.result.data ?? null };
 }

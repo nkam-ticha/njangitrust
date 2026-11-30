@@ -14,7 +14,7 @@ const valid = {
 
 describe('environment (spec 2.16)', () => {
   it('parses a valid environment with defaults', () => {
-    const env = parseEnv(valid);
+    const env = parseEnv({ ...valid, GROUP_FUNDS: 'operator' });
     expect(env.PAYMENT_PROVIDER).toBe('mock');
     expect(env.APP_TIMEZONE).toBe('Africa/Douala');
     expect(env.PUBLIC_APP_URL).toBeUndefined();
@@ -79,6 +79,8 @@ describe('environment (spec 2.16)', () => {
       NODE_ENV: 'production',
       PUBLIC_BASE_URL: 'https://api.example.com',
       HASH_SECRET: 'd'.repeat(48),
+      // L6: the wallet is the default, and in production its edge is not the mock.
+      PAYMENT_PROVIDER: 'simulator',
     };
     expect(() => parseEnv({ ...production, WEB_ORIGINS: lan })).toThrow(/WEB_ORIGINS/);
     expect(() =>
@@ -124,6 +126,7 @@ describe('FEE_SCHEDULE with a per-thousand part', () => {
     });
     const campay = parseEnv({
       ...valid,
+      GROUP_FUNDS: 'operator',
       FEE_SCHEDULE:
         '{"collection":0,"disbursement":0,"collectionPermille":20,"disbursementPermille":15}',
     }).FEE_SCHEDULE;
@@ -139,6 +142,89 @@ describe('FEE_SCHEDULE with a per-thousand part', () => {
         FEE_SCHEDULE: '{"collection":0,"disbursement":0,"collectionPermille":2.5}',
       }),
     ).toThrow();
+  });
+});
+
+describe('group funds through the wallet (D44)', () => {
+  it('defaults to the wallet and to the mock edge', () => {
+    const env = parseEnv(valid);
+    expect(env.GROUP_FUNDS).toBe('wallet');
+    expect(env.PAYMENT_PROVIDER).toBe('mock');
+  });
+
+  it('forces every fee to zero in wallet mode, whatever FEE_SCHEDULE says', () => {
+    const zero = {
+      collection: 0,
+      disbursement: 0,
+      collectionPermille: 0,
+      disbursementPermille: 0,
+    };
+    expect(parseEnv(valid).FEE_SCHEDULE).toEqual(zero);
+    expect(
+      parseEnv({
+        ...valid,
+        GROUP_FUNDS: 'wallet',
+        FEE_SCHEDULE: '{"collection":100,"disbursement":500,"collectionPermille":20}',
+      }).FEE_SCHEDULE,
+    ).toEqual(zero);
+  });
+
+  it('keeps the configured fees in operator mode', () => {
+    expect(parseEnv({ ...valid, GROUP_FUNDS: 'operator' }).FEE_SCHEDULE).toMatchObject({
+      collection: 100,
+      disbursement: 500,
+    });
+  });
+
+  it('accepts the simulator edge, with the wallet or the operator', () => {
+    expect(parseEnv({ ...valid, PAYMENT_PROVIDER: 'simulator' }).PAYMENT_PROVIDER).toBe(
+      'simulator',
+    );
+    expect(
+      parseEnv({ ...valid, PAYMENT_PROVIDER: 'simulator', GROUP_FUNDS: 'operator' }).GROUP_FUNDS,
+    ).toBe('operator');
+  });
+
+  it('refuses the wallet with CamPay, whose fees the wallet books do not model', () => {
+    expect(() =>
+      parseEnv({ ...valid, PAYMENT_PROVIDER: 'campay', CAMPAY_ACCESS_TOKEN: 'token' }),
+    ).toThrow(/GROUP_FUNDS/);
+    expect(
+      parseEnv({
+        ...valid,
+        PAYMENT_PROVIDER: 'campay',
+        CAMPAY_ACCESS_TOKEN: 'token',
+        GROUP_FUNDS: 'operator',
+      }).PAYMENT_PROVIDER,
+    ).toBe('campay');
+  });
+
+  it('refuses the wallet with the mock edge in production (L6): only the simulator or a real edge', () => {
+    const production = {
+      ...valid,
+      NODE_ENV: 'production',
+      PUBLIC_BASE_URL: 'https://api.example.com',
+      WEB_ORIGINS: 'https://app.example.com',
+      HASH_SECRET: 'h'.repeat(48),
+      STORAGE_DRIVER: 'supabase',
+      SUPABASE_URL: 'https://x.supabase.co',
+      SUPABASE_SERVICE_ROLE_KEY: 'role-key',
+      SUPABASE_STORAGE_BUCKET: 'bucket',
+    };
+    expect(() =>
+      parseEnv({ ...production, GROUP_FUNDS: 'wallet', PAYMENT_PROVIDER: 'mock' }),
+    ).toThrow(/PAYMENT_PROVIDER/);
+    expect(
+      parseEnv({ ...production, GROUP_FUNDS: 'wallet', PAYMENT_PROVIDER: 'simulator' }).GROUP_FUNDS,
+    ).toBe('wallet');
+    // In development and tests the mock edge stays available.
+    expect(
+      parseEnv({ ...valid, GROUP_FUNDS: 'wallet', PAYMENT_PROVIDER: 'mock' }).GROUP_FUNDS,
+    ).toBe('wallet');
+  });
+
+  it('refuses an unknown mode', () => {
+    expect(() => parseEnv({ ...valid, GROUP_FUNDS: 'both' })).toThrow(/GROUP_FUNDS/);
   });
 });
 
@@ -165,5 +251,51 @@ describe('model providers in the environment (docs/AGENT.md, D24)', () => {
     ['GOOGLE_AI_BASE_URL', 'https://generativelanguage.googleapis.com.evil.com/v1beta/openai'],
   ])('refuses %s=%s: the key and the member’s text would go there', (name, value) => {
     expect(() => parseEnv({ ...valid, [name]: value })).toThrow(EnvError);
+  });
+});
+
+describe('secrets that are still placeholders (P2) and the wallet operator secret (P1)', () => {
+  const production = {
+    ...valid,
+    NODE_ENV: 'production',
+    PUBLIC_BASE_URL: 'https://api.example.com',
+    WEB_ORIGINS: 'https://app.example.com',
+    HASH_SECRET: 'h'.repeat(48),
+    PAYMENT_PROVIDER: 'simulator',
+  };
+  const placeholder = 'generate-a-separate-unique-secret-at-least-32-characters';
+
+  it('refuses the .env.example placeholders in production, naming the variable', () => {
+    for (const key of [
+      'DISBURSEMENT_REFUND_SECRET',
+      'WALLET_OPS_SECRET',
+      'JWT_SECRET',
+      'HASH_SECRET',
+      'CRON_SECRET',
+    ]) {
+      expect(() => parseEnv({ ...production, [key]: placeholder })).toThrow(new RegExp(key));
+    }
+    expect(
+      parseEnv({
+        ...production,
+        DISBURSEMENT_REFUND_SECRET: 'r'.repeat(40),
+        WALLET_OPS_SECRET: 'w'.repeat(40),
+      }).WALLET_OPS_SECRET,
+    ).toBe('w'.repeat(40));
+  });
+
+  it('lets a developer keep the placeholders locally', () => {
+    expect(
+      parseEnv({
+        ...valid,
+        DISBURSEMENT_REFUND_SECRET: placeholder,
+        WALLET_OPS_SECRET: placeholder,
+      }).WALLET_OPS_SECRET,
+    ).toBe(placeholder);
+  });
+
+  it('has no wallet operator secret unless one is set, and refuses a short one', () => {
+    expect(parseEnv(valid).WALLET_OPS_SECRET).toBeUndefined();
+    expect(() => parseEnv({ ...valid, WALLET_OPS_SECRET: 'short' })).toThrow(/WALLET_OPS_SECRET/);
   });
 });

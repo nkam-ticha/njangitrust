@@ -2,7 +2,7 @@
 // data and nothing else. Every schema is strict, so a field that is not listed here can never travel:
 // no other member's name or number, no PIN or hash, no token, no secret choice, no ledger hash.
 import { z } from 'zod';
-import { instantSchema, languageSchema, uuidSchema } from './common';
+import { bilingualSchema, instantSchema, languageSchema, uuidSchema } from './common';
 import {
   membershipRoleSchema,
   membershipStatusSchema,
@@ -10,6 +10,7 @@ import {
   reliabilitySchema,
 } from './me';
 import { notificationPrefsSchema } from './notifications';
+import { walletEntryTypeSchema } from './wallet';
 
 const fcfa = z.number().int();
 
@@ -172,6 +173,33 @@ export const dataExportStatementSchema = z.strictObject({
   verificationCode: z.string(),
 });
 
+/**
+ * My wallet (D44): its entries and my top-ups and cash-outs. No hash, no reference to an operation,
+ * no phone number, nothing of any other member: a group is named by its id only.
+ */
+export const dataExportWalletEntrySchema = z.strictObject({
+  seq: z.number().int(),
+  type: walletEntryTypeSchema,
+  /** Signed for me: positive when money came into my wallet, negative when it left. */
+  amount: fcfa,
+  occurredAt: instantSchema,
+  description: bilingualSchema,
+  groupId: uuidSchema.nullable(),
+});
+
+export const dataExportWalletOperationSchema = z.strictObject({
+  amount: fcfa,
+  status: z.enum(['CREATED', 'PENDING', 'SUCCESSFUL', 'FAILED', 'EXPIRED']),
+  createdAt: instantSchema,
+  settledAt: instantSchema.nullable(),
+});
+
+export const dataExportWalletSchema = z.strictObject({
+  entries: z.array(dataExportWalletEntrySchema),
+  topUps: z.array(dataExportWalletOperationSchema),
+  cashOuts: z.array(dataExportWalletOperationSchema),
+});
+
 export const dataExportSchema = z.strictObject({
   format: z.literal('njangitrust-personal-data'),
   version: z.literal(1),
@@ -186,6 +214,7 @@ export const dataExportSchema = z.strictObject({
   bids: z.array(dataExportBidSchema),
   votes: z.array(dataExportVoteSchema),
   ledgerEntries: z.array(dataExportLedgerEntrySchema),
+  wallet: dataExportWalletSchema,
   chatMessages: z.array(dataExportChatMessageSchema),
   assistantConversations: z.array(dataExportConversationSchema),
   notificationSettings: notificationPrefsSchema,

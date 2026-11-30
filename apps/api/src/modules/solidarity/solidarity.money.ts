@@ -12,15 +12,15 @@ import {
   validateSolidarityDisbursement,
 } from '@njangi/rules';
 import type { Job } from 'bullmq';
-import { getEnv } from '../../config/env';
 import type { EffectSink } from '../../lib/after-commit';
 import { clock } from '../../lib/clock';
 import { componentLogger } from '../../lib/logger';
 import { getPrisma, type Db, type Prisma } from '../../lib/prisma';
-import { dispatchJob } from '../../jobs/dispatch';
 import { registerJob, registerRepeatable } from '../../jobs/registry';
 import { lockGroup } from '../../permissions';
 import { appendLedgerEntry } from '../ledger';
+import { groupMoneyProviderName } from '../providers';
+import { sendDisbursementNow } from '../payouts/withdrawals.service';
 import { configuredFeeSchedule } from '../loans/loans.service';
 import { getCurrentParams } from '../rulesets';
 import { readChain } from '../statements/ledger-read';
@@ -137,7 +137,7 @@ async function sendSolidarity(tx: Tx, requestId: string, now: Date): Promise<str
       amount: sent.metadata.amount,
       feeEstimated,
       phoneSnapshot: number!.number,
-      provider: getEnv().PAYMENT_PROVIDER,
+      provider: groupMoneyProviderName(),
       status: 'CREATED',
     },
   });
@@ -157,12 +157,8 @@ async function sendSolidarity(tx: Tx, requestId: string, now: Date): Promise<str
   return id;
 }
 
-const submit = (disbursementId: string) =>
-  dispatchJob(
-    'disbursements.submit',
-    { disbursementId },
-    { jobId: `disbursement-submit-${disbursementId}` },
-  );
+// D44: a payout into a wallet is sent at once; any other goes to the disbursement job.
+const submit = (disbursementId: string) => sendDisbursementNow(disbursementId);
 
 /** The vote passed: pay now when possible, inside the vote's own transaction. */
 export async function paySolidarity(

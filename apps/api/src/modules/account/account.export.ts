@@ -2,7 +2,7 @@
 // caller (by user id or by the caller's memberships) and hands them to the allowlist mapper
 // `toDataExport`. It adds nothing up: every amount is a stored whole-FCFA figure as it is.
 import type { DataExport } from '@njangi/shared/contracts/account';
-import { parseAccount, payableAccount, receivableAccount } from '@njangi/rules';
+import { parseAccount, payableAccount, receivableAccount, walletDelta } from '@njangi/rules';
 import { toDataExport, toNotificationPrefs, type DataExportSource } from '../../dto';
 import { clock } from '../../lib/clock';
 import { commonError } from '../../lib/errors';
@@ -53,6 +53,50 @@ async function ledgerEntriesOf(membershipIds: string[]): Promise<Source['ledgerE
   }));
 }
 
+/** D44: my wallet's entries and my top-ups and cash-outs; nothing that names an operation or a number. */
+async function walletOf(userId: string): Promise<Source['wallet']> {
+  const prisma = getPrisma();
+  const wallet = await prisma.wallet.findUnique({ where: { userId }, select: { id: true } });
+  if (!wallet) return { entries: [], topUps: [], cashOuts: [] };
+  const operation = { amount: true, status: true, createdAt: true, settledAt: true } as const;
+  const [entries, topUps, cashOuts] = await Promise.all([
+    prisma.walletEntry.findMany({
+      where: { walletId: wallet.id },
+      orderBy: { seq: 'asc' },
+      take: MAX_ROWS,
+      select: {
+        seq: true,
+        type: true,
+        amount: true,
+        occurredAt: true,
+        descriptionFr: true,
+        descriptionEn: true,
+        groupId: true,
+      },
+    }),
+    prisma.walletTopUp.findMany({
+      where: { walletId: wallet.id },
+      orderBy: { createdAt: 'asc' },
+      take: MAX_ROWS,
+      select: operation,
+    }),
+    prisma.walletCashOut.findMany({
+      where: { walletId: wallet.id },
+      orderBy: { createdAt: 'asc' },
+      take: MAX_ROWS,
+      select: operation,
+    }),
+  ]);
+  return {
+    entries: entries.map((e) => ({
+      ...e,
+      amount: walletDelta(e.type, e.amount),
+    })),
+    topUps,
+    cashOuts,
+  };
+}
+
 /** Reads everything the member's export holds. */
 export async function loadDataExport(userId: string): Promise<Source> {
   const prisma = getPrisma();
@@ -99,6 +143,7 @@ export async function loadDataExport(userId: string): Promise<Source> {
     receipts,
     ballots,
     ledgerEntries,
+    wallet,
     chatMessages,
     conversations,
     prefs,
@@ -192,6 +237,7 @@ export async function loadDataExport(userId: string): Promise<Source> {
       select: { proposalId: true, choice: true },
     }),
     ledgerEntriesOf(ids),
+    walletOf(userId),
     // What I wrote and still exists (D33 deletes messages after 90 days); not what I deleted.
     prisma.message.findMany({
       where: {
@@ -290,6 +336,7 @@ export async function loadDataExport(userId: string): Promise<Source> {
       votedAt: r.votedAt,
     })),
     ledgerEntries,
+    wallet,
     chatMessages,
     assistantConversations: conversations
       .map((c) => ({
@@ -321,6 +368,7 @@ export async function exportMyData(userId: string): Promise<DataExport> {
       loans: document.loans.length,
       votes: document.votes.length,
       ledgerEntries: document.ledgerEntries.length,
+      walletEntries: document.wallet.entries.length,
       chatMessages: document.chatMessages.length,
       conversations: document.assistantConversations.length,
       statements: document.statements.length,

@@ -33,6 +33,13 @@ const keys = new Map<string, FailureKey>([
   ['INVITE_ALREADY_PENDING', 'notEligible'],
   ['PIN_RESET_NOT_FOUND', 'notEligible'],
   ['PIN_RESET_ALREADY_CONFIRMED', 'notEligible'],
+  // D44: the wallet's own failures.
+  ['WALLET_INSUFFICIENT', 'insufficientBalance'],
+  ['WALLET_CASH_OUT_HELD', 'holdActive'],
+  ['WALLET_CASH_OUT_PAUSED', 'withdrawalsPaused'],
+  ['WALLET_LIMIT_EXCEEDED', 'limitExceeded'],
+  ['WALLET_OPERATION_FAILED', 'declined'],
+  ['WALLET_PAYMENT_REVERSED', 'declined'],
 ]);
 
 export function registerFailureKeys(entries: Record<string, FailureKey>): void {

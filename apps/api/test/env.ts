@@ -37,6 +37,9 @@ export function loadTestEnv(): Record<string, string> {
     STORAGE_DRIVER: 'local',
     STORAGE_LOCAL_DIR: path.join(tmpdir(), 'njangitrust-test-storage'),
     PAYMENT_PROVIDER: 'mock',
+    // D44: the existing flows run through the operator (failure numbers 000/111, refusals); the
+    // wallet tests switch to `wallet` themselves with withTestEnv (test/helpers/wallet-env.ts).
+    GROUP_FUNDS: 'operator',
     DISBURSEMENT_REFUND_SECRET: 'test-operator-refund-secret-0123456789',
     // Tests never use the developer's model keys from apps/api/.env: the agent is off unless a
     // test installs a scripted model, so nothing here can reach a provider.

@@ -1,5 +1,10 @@
 // Provider-account daily caisse check (spec 2.9, R5.5, CAI-05, D16.2).
-import { dailyReconciliation, type FeeSchedule, type LedgerTransaction } from '@njangi/rules';
+import {
+  dailyReconciliation,
+  sumFcfa,
+  type FeeSchedule,
+  type LedgerTransaction,
+} from '@njangi/rules';
 import { AfterCommit } from '../../lib/after-commit';
 import { clock } from '../../lib/clock';
 import { getEnv } from '../../config/env';
@@ -7,6 +12,7 @@ import { componentLogger } from '../../lib/logger';
 import { getPrisma, type Prisma } from '../../lib/prisma';
 import { createNotifications } from '../notifications';
 import { getPaymentProvider } from '../providers';
+import { walletGroupBalance } from '../wallet';
 
 const log = componentLogger('reconciliation');
 const LATE_COLLECTION_WINDOW_MS = 24 * 60 * 60_000;
@@ -90,7 +96,15 @@ export async function runDailyReconciliation(providerAccount = 'default') {
   let providerBalance: number | null = null;
   let providerFailure: string | null = null;
   try {
-    const balance = await getPaymentProvider().getBalance(providerAccount);
+    // D44, M3: what the operator holds (a real one keeps its own independent balance; a simulated
+    // one is read from its own settled rows) plus what the other records say whatever the
+    // configuration is today: the wallet ledger's payments, reversals and payouts, and the settled
+    // rows of every provider that is not the configured one. A rollback to the operator, or an
+    // operator on the simulator, is then no false alert.
+    const env = getEnv();
+    const operator = await getPaymentProvider().getBalance(providerAccount);
+    const elsewhere = await walletGroupBalance(providerAccount, [env.PAYMENT_PROVIDER]);
+    const balance = { total: sumFcfa([operator.total, elsewhere]) };
     if (!Number.isSafeInteger(balance.total) || balance.total < 0)
       providerFailure = 'INVALID_PROVIDER_BALANCE';
     else providerBalance = balance.total;

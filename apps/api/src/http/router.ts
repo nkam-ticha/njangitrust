@@ -6,6 +6,7 @@ import { devicesRoutes } from '../modules/devices/devices.routes';
 import { groupsRoutes } from '../modules/groups/groups.routes';
 import { invitePublicRoutes, inviteGroupRoutes } from '../modules/invites/invites.routes';
 import { accountRoutes } from '../modules/account';
+import { walletRoutes } from '../modules/wallet';
 import { meRoutes } from '../modules/me/me.routes';
 import { meGroupRoutes } from '../modules/me/me.group-routes';
 import { membersRoutes } from '../modules/members/members.routes';
@@ -44,6 +45,7 @@ export function v1Router(): Router {
   v1.use('/me/pin-reset', pinResetOwnerRoutes());
   v1.use('/me/notification-prefs', notificationPrefsRoutes());
   v1.use('/me/statements', meStatementRoutes());
+  v1.use('/me/wallet', walletRoutes());
   v1.use('/me', accountRoutes());
   v1.use('/me', meRoutes());
 

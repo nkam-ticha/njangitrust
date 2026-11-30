@@ -84,6 +84,8 @@ const schema = z
     CRON_SECRET: optionalString.pipe(z.string().min(32).optional()),
     /** Separate shared secret for trusted operator disbursement-refund callbacks. */
     DISBURSEMENT_REFUND_SECRET: optionalString.pipe(z.string().min(32).optional()),
+    /** P1: the secret of the wallet's operator callback (return a stuck cash-out). Unset: no route. */
+    WALLET_OPS_SECRET: optionalString.pipe(z.string().min(32).optional()),
     /** Key for hashing invited phone numbers. Falls back to a key derived from JWT_REFRESH_SECRET. */
     HASH_SECRET: optionalString.pipe(z.string().min(32).optional()),
 
@@ -101,7 +103,16 @@ const schema = z
     SUPABASE_JWT_SECRET: optionalString.pipe(z.string().min(32).optional()),
     SUPABASE_STORAGE_BUCKET: optionalString,
 
-    PAYMENT_PROVIDER: z.enum(['mock', 'campay']).default('mock'),
+    /**
+     * The Mobile Money edge: top-ups and cash-outs of the member wallet (D44), and every group
+     * payment when GROUP_FUNDS=operator. `simulator` always succeeds at once (no real money).
+     */
+    PAYMENT_PROVIDER: z.enum(['mock', 'campay', 'simulator']).default('mock'),
+    /**
+     * D44: where group money moves. `wallet`: payments are taken from, and payouts paid into, the
+     * member's wallet, with no fees anywhere. `operator`: through PAYMENT_PROVIDER, as before.
+     */
+    GROUP_FUNDS: z.enum(['wallet', 'operator']).default('wallet'),
     CAMPAY_USERNAME: optionalString,
     CAMPAY_PASSWORD: optionalString,
     /** The app's permanent access token (CamPay dashboard), used instead of username/password. */
@@ -260,6 +271,27 @@ const schema = z
         message: 'is required in production for Vercel Cron',
       });
     }
+    if (env.GROUP_FUNDS === 'wallet' && env.PAYMENT_PROVIDER === 'campay') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['GROUP_FUNDS'],
+        message:
+          'GROUP_FUNDS=wallet cannot run with PAYMENT_PROVIDER=campay: its fees are not modelled in the wallet books (use simulator, or GROUP_FUNDS=operator)',
+      });
+    }
+    // L6: in production the wallet's edge is the simulator (or, later, a real operator): the mock
+    // edge keeps nothing and answers by the number it is given, so it is a test double only.
+    if (
+      env.NODE_ENV === 'production' &&
+      env.GROUP_FUNDS === 'wallet' &&
+      env.PAYMENT_PROVIDER === 'mock'
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAYMENT_PROVIDER'],
+        message: 'GROUP_FUNDS=wallet in production needs PAYMENT_PROVIDER=simulator, not mock',
+      });
+    }
     if (env.PAYMENT_PROVIDER === 'campay') {
       if (!env.CAMPAY_ACCESS_TOKEN && !(env.CAMPAY_USERNAME && env.CAMPAY_PASSWORD)) {
         ctx.addIssue({
@@ -271,6 +303,24 @@ const schema = z
       }
     }
     if (env.NODE_ENV === 'production') {
+      // P2: the placeholders of .env.example pass the length rules; in production they are refused.
+      for (const key of [
+        'JWT_SECRET',
+        'JWT_REFRESH_SECRET',
+        'HASH_SECRET',
+        'CRON_SECRET',
+        'STORAGE_SIGNING_SECRET',
+        'DEVELOPER_JWT_SECRET',
+        'DISBURSEMENT_REFUND_SECRET',
+        'WALLET_OPS_SECRET',
+      ] as const) {
+        if (env[key]?.startsWith('generate-'))
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'is still the placeholder of .env.example: generate a real secret',
+          });
+      }
       if (!env.PUBLIC_BASE_URL.startsWith('https://')) {
         ctx.addIssue({
           code: 'custom',
@@ -302,7 +352,22 @@ const schema = z
         });
       }
     }
-  });
+  })
+  // D44: with the wallet there are no fees anywhere, so the books balance to the franc whatever
+  // FEE_SCHEDULE says. Forced here, once, so no service has to remember it.
+  .transform((env) =>
+    env.GROUP_FUNDS === 'wallet'
+      ? {
+          ...env,
+          FEE_SCHEDULE: {
+            collection: 0,
+            disbursement: 0,
+            collectionPermille: 0,
+            disbursementPermille: 0,
+          },
+        }
+      : env,
+  );
 
 export type Env = z.infer<typeof schema>;
 
