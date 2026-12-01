@@ -2,7 +2,6 @@
 // written to the ledger here, and becomes a loan only after the provider confirms it.
 import {
   activeHold,
-  availableForLoans,
   computeBalances,
   summarizeBalances,
   validateLoanDisbursement,
@@ -20,7 +19,12 @@ import {
   createLoanDisbursement,
   sendDisbursementNow,
 } from '../payouts/withdrawals.service';
-import { expireStaleLoanRequests, registerLoanDisbursementScheduler } from './loans.service';
+import { lendableNow } from './loans.reserved';
+import {
+  expireStaleLoanRequests,
+  redateInstallmentsFromSend,
+  registerLoanDisbursementScheduler,
+} from './loans.service';
 
 export async function scheduleLoanDisbursement(loanId: string): Promise<void> {
   await dispatchJob(
@@ -54,9 +58,12 @@ export async function disburseApprovedLoan(loanId: string): Promise<void> {
     // D28: nothing is sent in a group a developer closed, whatever was approved before.
     const ownerGroup = await tx.group.findUnique({
       where: { id: owner.groupId },
-      select: { status: true },
+      select: { status: true, currentCycleId: true },
     });
     if (!ownerGroup || ownerGroup.status === 'CLOSED') return null;
+    // D47: between two cycles nothing is sent: the loan waits for the next cycle, whose first scan
+    // sends it and dates its installments from that day (never from rounds already past).
+    if (!ownerGroup.currentCycleId) return null;
     await tx.$queryRaw`SELECT "id" FROM "Membership" WHERE "id" = ${owner.membershipId}::uuid FOR UPDATE`;
     await tx.$queryRaw`SELECT "id" FROM "Loan" WHERE "id" = ${loanId}::uuid FOR UPDATE`;
     const loan = await tx.loan.findUnique({
@@ -116,16 +123,23 @@ export async function disburseApprovedLoan(loanId: string): Promise<void> {
       orderBy: { seq: 'asc' },
     });
     const summary = summarizeBalances(computeBalances(transactions));
+    const now = clock.now();
     const check = validateLoanDisbursement({
       loanStatus: loan.status,
       principal: loan.principal,
       feeEstimate: loan.feeEstimated,
-      availableForLoans: availableForLoans({ summary }),
+      // D47: the loans approved before this one keep their money first.
+      availableForLoans: await lendableNow(tx, loan.groupId, summary, {
+        id: loan.id,
+        decidedAt: loan.decidedAt ?? loan.createdAt,
+      }),
       hold,
       reconciliationStatus: reconciliation?.status ?? null,
       hasActivePaymentNumber: Boolean(number),
     });
     if (!check.ok) return null;
+    // D47: the installments count from today, the day the money leaves.
+    await redateInstallmentsFromSend(tx, loan, now);
     const disbursement = await createLoanDisbursement(tx, {
       groupId: loan.groupId,
       loanId: loan.id,
@@ -167,10 +181,21 @@ export function registerLoanDisbursementJob(): void {
       const loans = await getPrisma().loan.findMany({
         where: { status: 'APPROVED', group: { status: { not: 'CLOSED' } } },
         select: { id: true },
-        orderBy: { decidedAt: 'asc' },
+        // D47: the first approved is sent first (ties by id, as lendableAfterApprovals orders them).
+        orderBy: [{ decidedAt: 'asc' }, { id: 'asc' }],
         take: 100,
       });
-      for (const loan of loans) await disburseApprovedLoan(loan.id);
+      for (const loan of loans) {
+        // One loan that cannot be sent this hour must not hold back the others.
+        try {
+          await disburseApprovedLoan(loan.id);
+        } catch (error) {
+          componentLogger('loans').error(
+            { loanId: loan.id, errorName: error instanceof Error ? error.name : 'Error' },
+            'sending an approved loan failed; the next scan tries again',
+          );
+        }
+      }
     },
   });
   registerRepeatable({

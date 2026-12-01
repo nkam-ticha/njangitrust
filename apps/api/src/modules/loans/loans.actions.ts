@@ -1,6 +1,7 @@
 import { formatXAF } from '@njangi/shared';
 import { z } from 'zod';
 import { ui } from '../../lib/texts';
+import { lockGroup } from '../../permissions';
 import { defineActionHandler } from '../pending-actions';
 import { openAdminLoanProposal } from '../proposals';
 import { loanError } from './loans.errors';
@@ -160,6 +161,13 @@ export const decideLoanHandler = defineActionHandler({
   },
 
   async execute(ctx, args) {
+    // D47: approvals of one group take turns, so two confirmed together cannot each see the other's
+    // money as still free (an approval writes no ledger entry that would take the lock itself).
+    const owner = await ctx.db.loan.findUnique({
+      where: { id: args.loanId },
+      select: { groupId: true },
+    });
+    if (owner) await lockGroup(ctx.db, owner.groupId, 'update');
     const decision = await validateDecision(ctx.db, {
       ...args,
       userId: ctx.userId,

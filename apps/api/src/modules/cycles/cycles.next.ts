@@ -351,13 +351,15 @@ async function redateWaitingInstallments(
   const loans = await tx.loan.findMany({
     where: {
       groupId,
-      status: { in: ['DISBURSED', 'OVERDUE'] },
+      // D47: a loan whose send is still on its way counts too (an unsent one is dated at its send).
+      status: { in: ['APPROVED', 'DISBURSED', 'OVERDUE'] },
       obligations: { some: { kind: 'LOAN_INSTALLMENT', status: 'DUE', roundId: null } },
     },
     select: {
       id: true,
       createdAt: true,
       decidedAt: true,
+      disbursement: { select: { createdAt: true } },
       obligations: {
         where: { kind: 'LOAN_INSTALLMENT', status: { not: 'CANCELLED' } },
         select: { id: true, dueAt: true, roundId: true, status: true },
@@ -367,7 +369,13 @@ async function redateWaitingInstallments(
   for (const loan of loans) {
     const dated = redateOwedInstallments({
       frequency,
-      approvedAt: loan.decidedAt ?? loan.createdAt,
+      // D47: installments count from the send, which is never before the approval.
+      approvedAt: new Date(
+        Math.max(
+          (loan.decidedAt ?? loan.createdAt).getTime(),
+          loan.disbursement?.createdAt.getTime() ?? 0,
+        ),
+      ),
       installments: loan.obligations.map((o) => ({
         id: o.id,
         dueAt: o.dueAt,

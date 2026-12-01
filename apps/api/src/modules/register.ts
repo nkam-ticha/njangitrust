@@ -149,8 +149,10 @@ function registerMoneyLedgerEvents(): void {
       paySolidarity,
       feeSchedule: configuredFeeSchedule,
       async decideAdminLoan(tx, input, effects) {
-        await decideAdminLoanByVote(tx, input);
-        if (input.approved) effects.add(() => scheduleApprovedLoanDisbursement(input.loanId));
+        const decided = await decideAdminLoanByVote(tx, input);
+        // D47: a passed vote whose loan could no longer be granted sends nothing.
+        if (decided.status === 'APPROVED')
+          effects.add(() => scheduleApprovedLoanDisbursement(input.loanId));
       },
     },
   });

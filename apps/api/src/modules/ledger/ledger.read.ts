@@ -1,5 +1,4 @@
 import {
-  availableForLoans,
   computeBalances,
   generalFundFigures,
   summarizeBalances,
@@ -8,6 +7,7 @@ import {
 } from '@njangi/rules';
 import { getPrisma } from '../../lib/prisma';
 import { authorizeGroup } from '../../permissions';
+import { lendableNow } from '../loans/loans.reserved';
 import { readChain } from '../statements/ledger-read';
 import { ledgerError } from './ledger.errors';
 
@@ -114,6 +114,7 @@ export async function readFunds(userId: string, groupId: string) {
     pots: summary.pots,
     receivables: summary.receivables,
     inFlight: summary.inFlight,
-    availableForLoans: availableForLoans({ summary }),
+    // D47: less the money promised to approved loans not sent yet.
+    availableForLoans: await lendableNow(getPrisma(), groupId, summary),
   };
 }

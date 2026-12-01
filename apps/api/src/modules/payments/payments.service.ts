@@ -617,7 +617,7 @@ export async function settleSuccessfulPayment(
     for (const loanId of new Set(
       obligations.flatMap((obligation) => (obligation.loanId ? [obligation.loanId] : [])),
     )) {
-      await markLoanRepaidWhenClear(tx, loanId);
+      await markLoanRepaidWhenClear(tx, loanId, now);
     }
     // R5.3: whenever a payable is credited, its owner's due debts are taken from it, oldest first:
     // a round's beneficiary, and a leaver credited by a shortfall share (R12.3 step 3).

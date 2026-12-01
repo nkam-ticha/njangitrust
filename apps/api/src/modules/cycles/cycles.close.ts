@@ -4,7 +4,6 @@
 // ledger entry and the changes in ONE transaction under the group lock, and claims `Cycle.closedAt`
 // first so a second run (a retry, a second scheduler) does nothing.
 import {
-  availableForLoans,
   computeBalances,
   cycleClosedEvent,
   fundDistributionPostings,
@@ -23,6 +22,7 @@ import { audit } from '../audit';
 import { postSystemMessage } from '../chat';
 import { appendLedgerEntry } from '../ledger';
 import { createNotifications, type NotificationInput } from '../notifications';
+import { lendableNow } from '../loans/loans.reserved';
 import { getCurrentParams } from '../rulesets';
 import { readChain } from '../statements/ledger-read';
 import { lockRoundsThenGroup } from './cycles.locks';
@@ -149,7 +149,8 @@ async function settleClose(
     unpaidObligations: unpaid.get(m.id) ?? 0,
     receivable: Math.max(0, summary.receivableByMember[m.id] ?? 0),
   }));
-  const available = availableForLoans({ summary });
+  // D47: money promised to an approved loan not sent yet is not shared out.
+  const available = await lendableNow(tx, groupId, summary);
   const plan = planCycleClose({
     cycleNumber: cycle.number,
     distributeFundAtCycleEnd: params.distributeFundAtCycleEnd,

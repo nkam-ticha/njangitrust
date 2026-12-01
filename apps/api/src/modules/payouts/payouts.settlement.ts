@@ -93,7 +93,7 @@ export async function settleDueDebts(
     rows.filter((row) => ids.includes(row.id) && row.loanId).map((row) => row.loanId!),
   )) {
     const { markLoanRepaidWhenClear } = await import('../loans/loans.service');
-    await markLoanRepaidWhenClear(tx, loanId);
+    await markLoanRepaidWhenClear(tx, loanId, input.now);
   }
   return { settledAmount: result.total, settledIds: ids, uncoveredAmount: result.uncoveredTotal };
 }

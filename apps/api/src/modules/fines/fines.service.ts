@@ -325,10 +325,20 @@ export async function assessRoundFines(roundId: string, now: Date = clock.now())
           },
         });
         if (priorFine) continue;
-        await tx.loan.updateMany({
-          where: { id: installment.loanId, status: 'DISBURSED' },
-          data: { status: 'OVERDUE' },
-        });
+        // The loan is late only while the late installment is still unpaid: one paid late, before
+        // this scan, is fined (R3.5) but leaves the loan running (markLoanRepaidWhenClear).
+        if (installment.status === 'DUE') {
+          await tx.loan.updateMany({
+            // Checked again at the write: a payment that settled the installment since it was read
+            // leaves the loan running.
+            where: {
+              id: installment.loanId,
+              status: 'DISBURSED',
+              obligations: { some: { id: installment.id, status: 'DUE' } },
+            },
+            data: { status: 'OVERDUE' },
+          });
+        }
         const obligation = await tx.obligation.create({
           data: {
             groupId: round.groupId,

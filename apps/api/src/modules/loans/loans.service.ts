@@ -1,22 +1,26 @@
 import {
-  availableForLoans,
   computeBalances,
+  installmentDueDates,
   loanEligibility,
   loanLimit,
   loanQuote as calculateLoanQuote,
   loanRequestExpiryCutoff,
+  loanStateAfterInstallmentPaid,
   roundDates,
   summarizeBalances,
   type FeeSchedule,
+  type InstallmentDue,
   selectInstallmentsForRepayment,
 } from '@njangi/rules';
 import { getEnv } from '../../config/env';
 import { clock } from '../../lib/clock';
+import { isAppError } from '../../lib/errors';
 import { getPrisma, type Db, type Prisma } from '../../lib/prisma';
 import { authorizeGroup, type AuthActor } from '../../permissions';
 import { createPendingAction, type ActionOrigin } from '../pending-actions';
 import { getCurrentParams } from '../rulesets';
 import { loanError } from './loans.errors';
+import { lendableNow } from './loans.reserved';
 
 export const configuredFeeSchedule = (): FeeSchedule => {
   const configured = getEnv().FEE_SCHEDULE;
@@ -115,7 +119,8 @@ async function quoteContext(
     loanLimitFactorPermille: params.loanLimitFactorPermille,
     contributionsPaidThisCycle: paidContributions._sum.amount ?? 0,
     outstandingPrincipal: outstandingLoan._sum.principal ?? 0,
-    availableForLoans: availableForLoans({ summary }),
+    // D47: money promised to approved loans not sent yet is not lent a second time.
+    availableForLoans: await lendableNow(db, groupId, summary),
     feeSchedule,
   });
   const eligibility = loanEligibility({
@@ -174,7 +179,11 @@ export async function requestLoan(
 }
 
 export async function listLoans(userId: string, groupId: string) {
-  await authorizeGroup(userId, groupId, 'group.loans.read');
+  const access = await authorizeGroup(userId, groupId, 'group.loans.read');
+  // The admin's reason is for the borrower (loans.queue.reasonHelp "Visible par le membre") and the
+  // admins who decide; other members see the loan and its status, not the reason.
+  const seesReason = (borrowerMembershipId: string) =>
+    access.membership.role === 'ADMIN' || access.membership.id === borrowerMembershipId;
   const loans = await getPrisma().loan.findMany({
     where: { groupId },
     orderBy: { createdAt: 'desc' },
@@ -194,7 +203,7 @@ export async function listLoans(userId: string, groupId: string) {
       membership: { select: { id: true, user: { select: { name: true } } } },
       obligations: {
         orderBy: { dueAt: 'asc' },
-        select: { id: true, kind: true, amount: true, dueAt: true, status: true },
+        select: { id: true, kind: true, amount: true, dueAt: true, status: true, paidAt: true },
       },
     },
   });
@@ -209,7 +218,7 @@ export async function listLoans(userId: string, groupId: string) {
     feeEstimated: loan.status === 'REQUESTED' ? null : loan.feeEstimated,
     totalDue: loan.status === 'REQUESTED' ? null : loan.totalDue,
     status: loan.status,
-    decisionReason: loan.decisionReason,
+    decisionReason: seesReason(loan.membership.id) ? loan.decisionReason : null,
     createdAt: loan.createdAt,
     decidedAt: loan.decidedAt,
     installments: loan.obligations.map((obligation) => ({
@@ -217,6 +226,8 @@ export async function listLoans(userId: string, groupId: string) {
       amount: obligation.amount,
       dueAt: obligation.dueAt,
       status: obligation.status,
+      // When it was paid or taken from a payout (null while due).
+      paidAt: obligation.paidAt,
     })),
   }));
 }
@@ -345,8 +356,36 @@ export async function applyLoanDecision(
 
   const existing = await tx.obligation.count({ where: { loanId, kind: 'LOAN_INSTALLMENT' } });
   if (existing > 0) throw loanError('LOAN_NOT_PENDING');
+  const dated = await datedInstallments(
+    tx,
+    decided.groupId,
+    quote.installments.map((installment) => installment.due),
+  );
+  const planned = quote.installments.map((installment, i) => ({
+    groupId: decided.groupId,
+    membershipId: decided.membershipId,
+    loanId,
+    roundId: dated[i]!.roundId,
+    kind: 'LOAN_INSTALLMENT' as const,
+    amount: installment.amount,
+    dueAt: dated[i]!.dueAt,
+  }));
+  if (planned.length > 0) await tx.obligation.createMany({ data: planned });
+  return decided;
+}
+
+/**
+ * R7.3, D18.2: the date and round of each installment in the group's current cycle. An installment
+ * beyond the cycle's last round gets the date of the matching round of the next cycle and no round
+ * (the next cycle's start re-dates it, D18.2).
+ */
+async function datedInstallments(
+  tx: Prisma.TransactionClient,
+  groupId: string,
+  dues: readonly InstallmentDue[],
+): Promise<{ dueAt: Date; roundId: string | null }[]> {
   const group = await tx.group.findUniqueOrThrow({
-    where: { id: decided.groupId },
+    where: { id: groupId },
     select: { currentCycleId: true },
   });
   if (!group.currentCycleId) throw loanError('NO_ACTIVE_CYCLE');
@@ -359,11 +398,11 @@ export async function applyLoanDecision(
       },
     },
   });
-  const params = await getCurrentParams(decided.groupId, tx);
-  const planned = quote.installments.map((installment) => {
+  const params = await getCurrentParams(groupId, tx);
+  return dues.map((due) => {
     let dueAt: Date;
-    if (installment.due.status === 'DATED') {
-      dueAt = installment.due.dueAt;
+    if (due.status === 'DATED') {
+      dueAt = due.dueAt;
     } else {
       const anchor = {
         firstPayoutAt: cycle.firstPayoutAt,
@@ -371,10 +410,10 @@ export async function applyLoanDecision(
         customPeriodMinutes: params.customPeriodMinutes,
         monthlyAnchor: params.payoutTime.monthlyAnchor,
       };
-      if (installment.due.nthRound !== null) {
-        dueAt = roundDates(anchor, cycle.rounds.length + installment.due.nthRound).dueAt;
+      if (due.nthRound !== null) {
+        dueAt = roundDates(anchor, cycle.rounds.length + due.nthRound).dueAt;
       } else {
-        const onOrAfter = installment.due.onOrAfter;
+        const onOrAfter = due.onOrAfter;
         if (!onOrAfter) throw loanError('NO_ACTIVE_CYCLE');
         let match: Date | null = null;
         for (let number = cycle.rounds.length + 1; number <= cycle.rounds.length + 100; number++) {
@@ -390,18 +429,53 @@ export async function applyLoanDecision(
     }
     const roundId =
       cycle.rounds.find((round) => round.dueAt.getTime() === dueAt.getTime())?.id ?? null;
-    return {
-      groupId: decided.groupId,
-      membershipId: decided.membershipId,
-      loanId,
-      roundId,
-      kind: 'LOAN_INSTALLMENT' as const,
-      amount: installment.amount,
-      dueAt,
-    };
+    return { dueAt, roundId };
   });
-  if (planned.length > 0) await tx.obligation.createMany({ data: planned });
-  return decided;
+}
+
+/**
+ * D47, R7.3: installments count from the day the money is sent. Called in the send's transaction:
+ * when the send comes later than the approval (a hold on the borrower's number, a paused check),
+ * the installments are placed again from the send, so none falls due before the money arrived and
+ * the borrower is never late or fined for it. Amounts are unchanged. Nothing moves between cycles
+ * (the next cycle's start dates what waits for it) or once any installment was paid.
+ */
+export async function redateInstallmentsFromSend(
+  tx: Prisma.TransactionClient,
+  loan: { id: string; groupId: string; months: number },
+  sentAt: Date,
+): Promise<void> {
+  const group = await tx.group.findUniqueOrThrow({
+    where: { id: loan.groupId },
+    select: { currentCycleId: true },
+  });
+  if (!group.currentCycleId) return;
+  const rows = await tx.obligation.findMany({
+    where: { loanId: loan.id, kind: 'LOAN_INSTALLMENT' },
+    orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
+    select: { id: true, status: true, dueAt: true, roundId: true },
+  });
+  if (rows.length !== loan.months || rows.some((row) => row.status !== 'DUE')) return;
+  const cycle = await tx.cycle.findUniqueOrThrow({
+    where: { id: group.currentCycleId },
+    include: { rounds: { orderBy: { number: 'asc' }, select: { dueAt: true, payoutAt: true } } },
+  });
+  const params = await getCurrentParams(loan.groupId, tx);
+  const dues = installmentDueDates({
+    approvedAt: sentAt,
+    months: loan.months,
+    frequency: params.frequency,
+    rounds: cycle.rounds,
+  });
+  const dated = await datedInstallments(tx, loan.groupId, dues);
+  for (const [i, row] of rows.entries()) {
+    const next = dated[i]!;
+    if (row.dueAt.getTime() === next.dueAt.getTime() && row.roundId === next.roundId) continue;
+    await tx.obligation.update({
+      where: { id: row.id },
+      data: { dueAt: next.dueAt, roundId: next.roundId },
+    });
+  }
 }
 
 /**
@@ -444,30 +518,51 @@ export async function decideAdminLoanByVote(
     throw loanError('LOAN_NOT_PENDING');
   if (!input.approved)
     return applyLoanDecision(tx, loan.id, 'reject', 'ADMIN_LOAN_VOTE_REJECTED', input.now);
-  const quote = await getLoanQuote(
-    loan.membership.userId,
-    loan.groupId,
-    { amount: loan.principal, months: loan.months },
-    input.now,
-    tx,
-    loan.id,
-  );
-  if (!quote.ok) throw loanError('LOAN_UNAVAILABLE');
+  // D47: the vote passed, but the loan is checked again now. When it can no longer be granted (the
+  // money was lent meanwhile, the admin fell behind, the cycle ended), it is refused with that reason
+  // and the vote still closes: throwing here would leave the vote open for ever.
+  let quote: Awaited<ReturnType<typeof getLoanQuote>> | null = null;
+  try {
+    quote = await getLoanQuote(
+      loan.membership.userId,
+      loan.groupId,
+      { amount: loan.principal, months: loan.months },
+      input.now,
+      tx,
+      loan.id,
+    );
+  } catch (error) {
+    if (!isAppError(error)) throw error;
+  }
+  if (!quote?.ok)
+    return applyLoanDecision(tx, loan.id, 'reject', 'ADMIN_LOAN_VOTE_UNAVAILABLE', input.now);
   return applyLoanDecision(tx, loan.id, 'approve', 'ADMIN_LOAN_VOTE_APPROVED', input.now, quote);
 }
 
-/** Called in the payment settlement transaction after each installment is marked PAID. */
+/**
+ * Called in the settlement transaction after each installment is PAID or SETTLED: the loan is REPAID
+ * when none is left, and a late loan (OVERDUE) that is caught up runs again (DISBURSED), so it is no
+ * longer shown as late for an installment already paid (loanStateAfterInstallmentPaid).
+ */
 export async function markLoanRepaidWhenClear(
   tx: Prisma.TransactionClient,
   loanId: string,
+  now: Date = clock.now(),
 ): Promise<void> {
-  const unpaid = await tx.obligation.count({
+  const unpaid = await tx.obligation.findMany({
     where: { loanId, kind: 'LOAN_INSTALLMENT', status: 'DUE' },
+    select: { dueAt: true },
   });
-  if (unpaid === 0) {
+  const state = loanStateAfterInstallmentPaid({ unpaid, now });
+  if (state === 'REPAID') {
     await tx.loan.updateMany({
       where: { id: loanId, status: { in: ['DISBURSED', 'OVERDUE'] } },
       data: { status: 'REPAID' },
+    });
+  } else if (state === 'RUNNING') {
+    await tx.loan.updateMany({
+      where: { id: loanId, status: 'OVERDUE' },
+      data: { status: 'DISBURSED' },
     });
   }
 }

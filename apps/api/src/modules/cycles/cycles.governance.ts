@@ -2,7 +2,6 @@
 // Calculations stay in @njangi/rules; this module loads state, persists the result and records
 // it in the ledger, all inside the vote's own database transaction.
 import {
-  availableForLoans,
   computeBalances,
   exitSettlement,
   leaverRefundPostings,
@@ -22,6 +21,7 @@ import type { Prisma } from '../../lib/prisma';
 import { appendLedgerEntry } from '../ledger';
 import { settleDueDebts } from '../payouts/payouts.settlement';
 import { proposalError } from '../proposals/proposals.errors';
+import { lendableNow } from '../loans/loans.reserved';
 import { getCurrentParams } from '../rulesets';
 import { lockRoundsThenGroup } from './cycles.locks';
 import { readChain } from '../statements/ledger-read';
@@ -260,7 +260,10 @@ export async function settleExit(
   const result = exitSettlement({
     served,
     contributionsPaidThisCycle: sumFcfa(paid.map((row) => row.amount)),
-    availableForLoans: availableForLoans({ summary: summarizeBalances(balances) }),
+    // D47: money promised to other members' approved loans not sent yet is not paid out here; the
+    // part the fund cannot pay is shared among the remaining members (R12.3), so the leaver still
+    // gets their whole refund.
+    availableForLoans: await lendableNow(tx, input.groupId, summarizeBalances(balances)),
     leaverPayableBalance: Math.max(0, naturalBalance(payable, balances.get(payable) ?? 0)),
     leaverDebts: debts
       .filter((row) => row.kind !== 'LOAN_INSTALLMENT' && row.dueAt <= now)
