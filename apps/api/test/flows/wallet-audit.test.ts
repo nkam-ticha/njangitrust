@@ -542,5 +542,6 @@ describe('P3: a deleted account is not told about the wallet check', () => {
       await getPrisma().walletTopUp.update({ where: { id: stray.id }, data: { status: 'FAILED' } });
     }
     expect((await runWalletCheck()).status).toBe('OK');
-  });
+    // Each check reads every wallet of the test database, which grows run after run.
+  }, 120_000);
 });

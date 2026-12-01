@@ -416,7 +416,8 @@ describe('the daily wallet check (06:00 Douala)', () => {
     }
     expect((await runWalletCheck()).status).toBe('OK');
     expect((await walletOf(user)).cashOutBlock).toBeNull();
-  });
+    // Each check reads every wallet of the test database, which grows run after run.
+  }, 120_000);
 
   it('writes one run per check, with totals and no personal data', async () => {
     const user = await fundedUser(1_000);
@@ -426,5 +427,5 @@ describe('the daily wallet check (06:00 Douala)', () => {
     expect(await getPrisma().walletCheckRun.count()).toBe(before + 1);
     expect(JSON.stringify(run.problems)).not.toContain(user.paymentNumber);
     expect(await walletProblems(user.id)).toEqual([]);
-  });
+  }, 120_000);
 });
