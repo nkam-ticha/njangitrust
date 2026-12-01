@@ -2,6 +2,8 @@ node_modules
 dist
 coverage
 .expo
+# Written by Expo when it starts (and by `expo customize` in CI); never edited by hand.
+expo-env.d.ts
 pnpm-lock.yaml
 docs/design/board
 apps/api/prisma/migrations
