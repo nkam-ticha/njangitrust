@@ -56,3 +56,19 @@ export function selectInstallmentsForRepayment(
   }
   return { ok: true, ...pick };
 }
+
+/**
+ * R7.6, R6.2: what a loan is once an installment is paid: REPAID when none is left, LATE while an
+ * installment left is already past its date, RUNNING otherwise. A loan marked late (OVERDUE) that is
+ * caught up is running again, so it is not shown as late for an installment already paid.
+ */
+export function loanStateAfterInstallmentPaid(input: {
+  unpaid: readonly { dueAt: Date }[];
+  now: Date;
+}): 'REPAID' | 'LATE' | 'RUNNING' {
+  if (input.unpaid.length === 0) return 'REPAID';
+  const now = input.now.getTime();
+  return input.unpaid.some((installment) => installment.dueAt.getTime() <= now)
+    ? 'LATE'
+    : 'RUNNING';
+}

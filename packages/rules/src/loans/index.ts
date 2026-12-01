@@ -5,4 +5,5 @@ export * from './installments';
 export * from './quote';
 export * from './refund';
 export * from './repayment';
+export * from './reservation';
 export * from './next-cycle-installments';

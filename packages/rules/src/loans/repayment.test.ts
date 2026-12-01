@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { repaymentOptions, selectInstallmentsForRepayment } from './repayment';
+import {
+  loanStateAfterInstallmentPaid,
+  repaymentOptions,
+  selectInstallmentsForRepayment,
+} from './repayment';
 
 describe('repayment, early or due (R7.6, R7.7)', () => {
   const unpaid = [
@@ -38,5 +42,27 @@ describe('repayment, early or due (R7.6, R7.7)', () => {
       ok: false,
       code: 'NOTHING_TO_REPAY',
     });
+  });
+});
+
+describe('loanStateAfterInstallmentPaid: what a loan is once an installment is paid', () => {
+  const now = new Date(Date.UTC(2026, 11, 1, 12));
+  const day = 86_400_000;
+  const due = (offsetDays: number) => ({ dueAt: new Date(now.getTime() + offsetDays * day) });
+
+  it('is repaid when nothing is left to pay', () => {
+    expect(loanStateAfterInstallmentPaid({ unpaid: [], now })).toBe('REPAID');
+  });
+
+  it('is running (not late) when every installment left is due later', () => {
+    expect(loanStateAfterInstallmentPaid({ unpaid: [due(10), due(40)], now })).toBe('RUNNING');
+  });
+
+  it('stays late while an installment left is already past its date', () => {
+    expect(loanStateAfterInstallmentPaid({ unpaid: [due(-1), due(30)], now })).toBe('LATE');
+  });
+
+  it('counts an installment due exactly now as late', () => {
+    expect(loanStateAfterInstallmentPaid({ unpaid: [due(0)], now })).toBe('LATE');
   });
 });
