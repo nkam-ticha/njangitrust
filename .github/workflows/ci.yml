@@ -39,6 +39,11 @@ jobs:
       - name: Generate the database client
         run: pnpm --filter @njangi/api db:generate
 
+      # Expo writes two git-ignored type files (expo-env.d.ts for EXPO_PUBLIC_* variables and
+      # .expo/types/router.d.ts for the typed routes) when it starts; lint and type-check need them.
+      - name: Generate the Expo types
+        run: pnpm --filter @njangi/mobile exec expo customize tsconfig.json
+
       - name: Lint
         run: pnpm lint
 

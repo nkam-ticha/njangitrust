@@ -39,6 +39,9 @@ checks:
   stage: check
   timeout: 20m
   script:
+    # Expo writes two git-ignored type files (expo-env.d.ts and .expo/types/router.d.ts) when it
+    # starts; lint and type-check need them.
+    - pnpm --filter @njangi/mobile exec expo customize tsconfig.json
     - pnpm lint
     - pnpm typecheck
     - pnpm format:check
