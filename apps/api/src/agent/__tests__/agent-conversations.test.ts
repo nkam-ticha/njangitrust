@@ -3,8 +3,10 @@
 // words and reopen exactly where they were. Only the member's own conversations are ever reachable.
 import { describe, expect, it } from 'vitest';
 import { getPrisma } from '../../lib/prisma';
-import { createGroup } from '../../../test/helpers/factories';
+import { api } from '../../../test/helpers/client';
+import { addMember, confirm, createGroup, signUp } from '../../../test/helpers/factories';
 import { startedGroup } from '../../../test/helpers/governance';
+import { registerAgentAdapters } from '../adapters';
 import type { ScriptFn } from '../llm/scripted';
 import { agentApi, scriptedAgent } from './helpers';
 
@@ -180,5 +182,48 @@ describe('several conversations per group (D46)', () => {
     expect(
       (await agentApi(owner).post('/v1/agent/conversations', { groupId: outsider.groupId })).status,
     ).toBeGreaterThanOrEqual(403);
+  });
+});
+
+describe('a card stays in the conversation that prepared it (D46)', () => {
+  it('is not shown in a new conversation of the same group', async () => {
+    registerAgentAdapters();
+    const user = await signUp();
+    const created = await createGroup(user);
+    const admin = { ...user, membershipId: created.adminMembershipId };
+    await addMember(admin, created.groupId);
+    await addMember(admin, created.groupId);
+    const start = await api(admin).post(`/v1/groups/${created.groupId}/cycles/start`);
+    expect((await confirm(admin, start.body.action.id)).status).toBe(200);
+    const member = agentApi(admin);
+
+    scriptedAgent([{ toolCalls: [{ name: 'pay' }] }, { text: 'La carte est prête.' }]);
+    const paying = await member.post('/v1/agent/messages', {
+      text: 'Paie ma cotisation',
+      groupId: created.groupId,
+    });
+    expect(paying.status).toBe(200);
+    const [card] = paying.body.turn.actions as { id: string }[];
+    expect(card).toBeDefined();
+    const firstId = paying.body.turn.conversationId as string;
+
+    const fresh = await member.post('/v1/agent/conversations', { groupId: created.groupId });
+    expect(fresh.status).toBe(201);
+    scriptedAgent(answer);
+    const other = await member.post('/v1/agent/messages', {
+      text: 'Bonjour',
+      groupId: created.groupId,
+      conversationId: fresh.body.conversation.id,
+    });
+    expect(other.status).toBe(200);
+    const cardsIn = async (id: string) =>
+      (
+        (await member.get(`/v1/agent/conversations/${id}`)).body.messages as {
+          actions: { id: string }[];
+        }[]
+      ).flatMap((m) => m.actions.map((a) => a.id));
+    // The open card is under its own reply, and only there.
+    expect(await cardsIn(firstId)).toContain(card!.id);
+    expect(await cardsIn(fresh.body.conversation.id as string)).not.toContain(card!.id);
   });
 });

@@ -104,9 +104,10 @@ async function looseCards(
     (a) => a.groupId === conversation.groupId,
   );
   if (open.length === 0) return [];
+  // D46: a card prepared in another conversation of this group belongs there, never here.
   const named = await getPrisma().agentMessage.findMany({
     where: {
-      conversationId: conversation.id,
+      conversation: { userId, groupId: conversation.groupId, channel: 'PRIVATE' },
       role: 'tool',
       NOT: { toolName: EVENT_TOOL },
       OR: open.map((a) => ({ content: { contains: a.id } })),
