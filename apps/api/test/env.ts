@@ -40,6 +40,11 @@ export function loadTestEnv(): Record<string, string> {
     // D44: the existing flows run through the operator (failure numbers 000/111, refusals); the
     // wallet tests switch to `wallet` themselves with withTestEnv (test/helpers/wallet-env.ts).
     GROUP_FUNDS: 'operator',
+    // One fee schedule for every run, whatever a developer's apps/api/.env says: CI has no .env and
+    // fell back to the default (a 500 FCFA send fee), so a 500 FCFA solidarity payout was refused
+    // there as "not above the fee" while it passed on the developer's machine.
+    FEE_SCHEDULE:
+      '{"collection":0,"disbursement":0,"collectionPermille":20,"disbursementPermille":15}',
     DISBURSEMENT_REFUND_SECRET: 'test-operator-refund-secret-0123456789',
     // Tests never use the developer's model keys from apps/api/.env: the agent is off unless a
     // test installs a scripted model, so nothing here can reach a provider.
