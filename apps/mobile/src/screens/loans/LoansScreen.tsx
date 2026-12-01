@@ -26,7 +26,8 @@ import {
   useLang,
 } from '@/ui';
 import { useConnectivity } from '@/state/connectivity';
-import { useActiveGroup } from '@/features/groups/useGroups';
+import { useActiveGroup, useRules } from '@/features/groups/useGroups';
+import { useFunds } from '@/features/money/queries';
 import {
   useLoanDecision,
   useLoanQuote,
@@ -45,7 +46,8 @@ import { Screen } from '../shared/Screen';
 
 const ACTIVE = ['REQUESTED', 'APPROVED', 'DISBURSED', 'OVERDUE'] as const;
 const OPEN_FOR_REPAYMENT = ['DISBURSED', 'OVERDUE'] as const;
-const MONTHS = [1, 2, 3] as const;
+/** R7.3: until the group's rules load, the default longest loan (spec 3.2). */
+const DEFAULT_MAX_MONTHS = 3;
 
 /** The quote's refusal codes, mapped to the designer's copy. */
 const REFUSAL_KEY: Record<string, string> = {
@@ -54,6 +56,18 @@ const REFUSAL_KEY: Record<string, string> = {
   MEMBER_LEAVING: 'loans.notEligible.leaving',
   NOT_ACTIVE_MEMBER: 'loans.notEligible.notActive',
 };
+
+/** R7.4, D47: the reason the server records for an admin's loan decided by the members' vote. */
+const VOTE_REASON_KEY: Record<string, string> = {
+  ADMIN_LOAN_VOTE_APPROVED: 'loans.voteReason.approved',
+  ADMIN_LOAN_VOTE_REJECTED: 'loans.voteReason.rejected',
+  ADMIN_LOAN_VOTE_UNAVAILABLE: 'loans.voteReason.unavailable',
+};
+
+type Installment = LoanDto['installments'][number];
+
+/** How long a refused or expired request stays explained on the loan screen. */
+const RECENT_DECISION_MS = 14 * 86_400_000;
 
 export function LoansScreen() {
   const { t } = useTranslation();
@@ -116,6 +130,18 @@ export function LoansScreen() {
   const queue = admin
     ? list.filter((l) => l.status === 'REQUESTED' && l.borrower.membershipId !== group.membershipId)
     : [];
+  // D47: the member's latest request, when it was refused or expired in the last two weeks, so a
+  // refusal (by the admin or by a vote) is explained where the member looks for their loan.
+  const latest = list.find((l) => l.borrower.membershipId === group.membershipId);
+  const lastDecided =
+    !mine &&
+    latest &&
+    (latest.status === 'REJECTED' || latest.status === 'EXPIRED') &&
+    // Measured from when the list was fetched, so the screen stays the same between renders.
+    loans.dataUpdatedAt - new Date(latest.decidedAt ?? latest.createdAt).getTime() <
+      RECENT_DECISION_MS
+      ? latest
+      : null;
 
   return (
     <Screen header={header}>
@@ -125,6 +151,20 @@ export function LoansScreen() {
       ) : (
         <Txt color="textSecondary">{t('loans.mine.none')}</Txt>
       )}
+      {lastDecided ? (
+        <View style={styles.column}>
+          <Txt color="textSecondary">
+            {t('loans.mine.lastRequest', { status: t(`loans.status.${lastDecided.status}`) })}
+          </Txt>
+          {lastDecided.decisionReason ? (
+            <Txt variant="secondary" color="textSecondary">
+              {VOTE_REASON_KEY[lastDecided.decisionReason]
+                ? t(VOTE_REASON_KEY[lastDecided.decisionReason] as 'loans.voteReason.approved')
+                : t('loans.rejectedReason', { reason: lastDecided.decisionReason })}
+            </Txt>
+          ) : null}
+        </View>
+      ) : null}
 
       {!mine ? <RequestForm groupId={groupId} onRequested={refresh} /> : null}
 
@@ -164,6 +204,16 @@ function MyLoan({
   const [action, setAction] = useState<PendingActionDto | null>(null);
   const next = loan.installments.find((i) => i.status === 'DUE');
   const canRepay = (OPEN_FOR_REPAYMENT as readonly string[]).includes(loan.status);
+  /** One installment's line: due, paid (on its payment date), taken from a payout, or cancelled. */
+  const installmentLine = (item: Installment): string => {
+    const on = item.paidAt ? formatDateShort(item.paidAt, lang) : null;
+    if (item.status === 'PAID')
+      return on ? t('loans.mine.paidRow', { date: on }) : t('loans.mine.paidPlain');
+    if (item.status === 'SETTLED')
+      return on ? t('loans.mine.settledRow', { date: on }) : t('loans.mine.settledPlain');
+    if (item.status === 'CANCELLED') return t('loans.mine.cancelledRow');
+    return t('loans.mine.dueRow', { date: formatDateShort(item.dueAt, lang) });
+  };
 
   return (
     <View style={styles.column}>
@@ -177,7 +227,14 @@ function MyLoan({
       ) : null}
       {loan.decisionReason ? (
         <Txt variant="secondary" color="textSecondary">
-          {t('loans.rejectedReason', { reason: loan.decisionReason })}
+          {VOTE_REASON_KEY[loan.decisionReason]
+            ? t(VOTE_REASON_KEY[loan.decisionReason] as 'loans.voteReason.approved')
+            : t('loans.rejectedReason', { reason: loan.decisionReason })}
+        </Txt>
+      ) : null}
+      {loan.status === 'APPROVED' ? (
+        <Txt variant="secondary" color="textSecondary">
+          {t('loans.mine.datesFromSend')}
         </Txt>
       ) : null}
       {next ? (
@@ -202,11 +259,7 @@ function MyLoan({
                 key={item.id}
                 titleWeight="regular"
                 title={formatDateShort(item.dueAt, lang)}
-                subtitle={
-                  item.status === 'PAID'
-                    ? t('loans.mine.paidRow', { date: formatDateShort(item.dueAt, lang) })
-                    : t('loans.mine.dueRow', { date: formatDateShort(item.dueAt, lang) })
-                }
+                subtitle={installmentLine(item)}
                 trailing={<AmountText amount={item.amount} size="small" />}
               />
             ))}
@@ -264,21 +317,32 @@ function RequestForm({
   const quote = useLoanQuote(groupId);
   const limit = useLoanLimit(groupId);
   const request = useRequestLoan(groupId);
+  const rules = useRules(groupId);
+  const funds = useFunds(groupId);
   const [amount, setAmount] = useState<number | null>(null);
   const [months, setMonths] = useState<number>(1);
   const [result, setResult] = useState<LoanQuoteDto | null>(null);
   const [action, setAction] = useState<PendingActionDto | null>(null);
   const ok = result && result.ok ? result : null;
   const refusal = result && !result.ok ? result : null;
+  // R7.3: the durations this group allows (its rule, 1 to 6 months), not a fixed list.
+  const maxMonths = rules.data?.params.loanMaxMonths ?? DEFAULT_MAX_MONTHS;
+  const monthOptions = Array.from({ length: maxMonths }, (_, i) => i + 1);
 
   const reason = refusal
     ? REFUSAL_KEY[refusal.code]
       ? t(REFUSAL_KEY[refusal.code] as 'loans.notEligible.activeLoan')
-      : refusal.limit === 0
-        ? t('loans.notEligible.zeroLimit')
-        : refusal.code === 'LOAN_ABOVE_LIMIT' && refusal.limit !== undefined
-          ? t('loans.request.limit', { amount: formatXAF(refusal.limit, lang) })
-          : null
+      : refusal.code === 'LOAN_MONTHS_OUT_OF_RANGE'
+        ? t('loans.request.monthsOutOfRange', { max: refusal.max ?? maxMonths })
+        : refusal.limit === 0
+          ? // Nothing to lend because the fund holds no paid money, or because of the member's own
+            // contributions: say which.
+            funds.data?.availableForLoans === 0
+            ? t('loans.notEligible.fundEmpty')
+            : t('loans.notEligible.zeroLimit')
+          : refusal.code === 'LOAN_ABOVE_LIMIT' && refusal.limit !== undefined
+            ? t('loans.request.limit', { amount: formatXAF(refusal.limit, lang) })
+            : null
     : null;
 
   return (
@@ -293,7 +357,7 @@ function RequestForm({
         }}
       />
       <Txt variant="sectionTitle">{t('loans.request.months')}</Txt>
-      {MONTHS.map((m) => (
+      {monthOptions.map((m) => (
         <ChoiceRow
           key={m}
           label={t('loans.request.monthsOption', { count: m })}

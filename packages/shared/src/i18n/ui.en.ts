@@ -1368,7 +1368,9 @@ export const uiEn: UiCopyShape = {
       owedHelp:
         'Fines, bids and loans that members still owe. This money only counts in the fund once it is paid.',
       reserved: 'Reserved for members',
-      reservedHelp: 'Money that belongs to members or to the solidarity fund. It is never lent.',
+      reservedHelp:
+        'Loans come only from money paid into the fund. Members’ money and the solidarity fund are never lent.',
+      promised: 'The rest is promised to an approved loan that is not sent yet.',
       sources: 'Fed by fines, loan interest and bids, once they are paid.',
       distribution: 'Shared at the end of the cycle among eligible members.',
       noDistribution: 'No sharing at cycle end: the fund carries on to the next cycle.',
@@ -1883,6 +1885,7 @@ export const uiEn: UiCopyShape = {
       quote: 'See the calculation',
       installmentRow: 'Instalment {{n}}',
       nextCycle: 'In the next cycle',
+      monthsOutOfRange: 'In this group a loan lasts 1 to {{max}} months.',
       decrease: 'Decrease the amount',
       increase: 'Increase the amount',
       presets: 'Quick amounts',
@@ -1911,6 +1914,12 @@ export const uiEn: UiCopyShape = {
         'A loan not repaid at the end of the cycle stays due in the next cycle, with no share of the fund.',
       paidRow: 'Paid on {{date}}',
       dueRow: 'Due {{date}}',
+      settledRow: 'Taken from your payout on {{date}}',
+      cancelledRow: 'Cancelled',
+      paidPlain: 'Paid',
+      settledPlain: 'Taken from your payout',
+      lastRequest: 'Your last request: {{status}}',
+      datesFromSend: 'The repayment dates count from the day the money is sent to you.',
     },
     status: {
       REQUESTED: 'Waiting for a decision',
@@ -1923,6 +1932,12 @@ export const uiEn: UiCopyShape = {
       REFUNDED: 'Reversed by the operator',
     },
     rejectedReason: 'Admin’s reason: {{reason}}',
+    voteReason: {
+      approved: 'Granted by the members’ vote.',
+      rejected: 'Refused by the members’ vote.',
+      unavailable:
+        'The vote passed, but the loan could no longer be granted when the result came in.',
+    },
     queue: {
       title: 'Loans to decide',
       empty: 'No loan requests waiting.',

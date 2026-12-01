@@ -73,6 +73,12 @@ export function FundSection({ group }: { group: MyGroupDto }) {
           {t('caisse.fund.availableForLoans')}
         </Txt>
         <AmountText amount={figures.availableForLoans} size="body" align="left" />
+        {figures.availableForLoans < figures.generalFund ? (
+          // D47: part of the paid fund is promised to an approved loan that is not sent yet.
+          <Txt variant="secondary" color="textSecondary">
+            {t('caisse.fund.promised')}
+          </Txt>
+        ) : null}
         <Txt variant="secondary" color="textSecondary">
           {t('caisse.fund.reservedHelp')}
         </Txt>

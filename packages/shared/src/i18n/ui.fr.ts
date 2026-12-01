@@ -1408,7 +1408,8 @@ export const uiFr = {
         'Amendes, enchères et prêts que des membres doivent encore. Cet argent ne compte dans la caisse qu’une fois payé.',
       reserved: 'Réservé aux membres',
       reservedHelp:
-        'Argent qui appartient à des membres ou à la caisse de secours. Il n’est jamais prêté.',
+        'Les prêts viennent seulement de l’argent payé dans la caisse. L’argent des membres et la caisse de secours ne sont jamais prêtés.',
+      promised: 'Le reste est promis à un prêt accordé qui n’est pas encore envoyé.',
       sources: 'Alimentée par les amendes, les intérêts des prêts et les enchères, une fois payés.',
       distribution: 'Partagée à la fin du cycle entre les membres éligibles.',
       noDistribution: 'Pas de partage en fin de cycle : la caisse continue au cycle suivant.',
@@ -1924,6 +1925,7 @@ export const uiFr = {
       quote: 'Voir le calcul',
       installmentRow: 'Échéance {{n}}',
       nextCycle: 'Au prochain cycle',
+      monthsOutOfRange: 'Dans ce groupe, un prêt dure de 1 à {{max}} mois.',
       decrease: 'Diminuer le montant',
       increase: 'Augmenter le montant',
       presets: 'Montants rapides',
@@ -1953,6 +1955,13 @@ export const uiFr = {
         'Un prêt non remboursé à la fin du cycle reste dû au cycle suivant, sans part du partage de la caisse.',
       paidRow: 'Payé le {{date}}',
       dueRow: 'À payer {{date}}',
+      settledRow: 'Pris sur ton versement le {{date}}',
+      cancelledRow: 'Annulé',
+      paidPlain: 'Payé',
+      settledPlain: 'Pris sur ton versement',
+      lastRequest: 'Ta dernière demande : {{status}}',
+      datesFromSend:
+        'Les dates des remboursements comptent à partir du jour où l’argent t’est envoyé.',
     },
     status: {
       REQUESTED: 'En attente de décision',
@@ -1965,6 +1974,12 @@ export const uiFr = {
       REFUNDED: 'Annulé par l’opérateur',
     },
     rejectedReason: 'Motif de l’admin : {{reason}}',
+    voteReason: {
+      approved: 'Accordé par le vote des membres.',
+      rejected: 'Refusé par le vote des membres.',
+      unavailable:
+        'Le vote est passé, mais le prêt ne pouvait plus être accordé au moment du résultat.',
+    },
     queue: {
       title: 'Prêts à décider',
       empty: 'Aucune demande de prêt en attente.',

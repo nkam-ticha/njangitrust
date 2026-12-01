@@ -38,6 +38,8 @@ export const loanSchema = z.object({
       amount: fcfaSchema,
       dueAt: instantSchema,
       status: z.string(),
+      /** When it was paid or taken from a payout (null while due). */
+      paidAt: instantSchema.nullable().optional().default(null),
     }),
   ),
 });
@@ -72,6 +74,8 @@ export const loanQuoteSchema = z.object({
       code: z.string(),
       limit: fcfaSchema.optional(),
       amount: fcfaSchema.optional(),
+      /** LOAN_MONTHS_OUT_OF_RANGE: the group's longest loan, in months. */
+      max: z.number().int().optional(),
     }),
   ]),
 });
